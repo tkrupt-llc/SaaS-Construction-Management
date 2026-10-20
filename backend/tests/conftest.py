@@ -1,0 +1,103 @@
+"""Two-tenant test harness: two isolated organizations, each with an admin user
+and one project, plus a signed-in client per tenant and a service client."""
+import os
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from dotenv import load_dotenv
+from supabase import Client, create_client
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+URL = os.environ["SUPABASE_URL"]
+ANON = os.environ["SUPABASE_ANON_KEY"]
+SERVICE = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+SCHEMA_FILE = Path(__file__).resolve().parents[2] / "supabase" / "schema_v4_6.sql"
+
+
+@dataclass
+class Tenant:
+    org_id: str
+    user_id: str
+    project_id: str
+    client: Client  # signed in as this tenant's admin (authenticated role, RLS applies)
+    seeded: dict = field(default_factory=dict)       # table -> id of the row seeded for this tenant
+    seed_errors: dict = field(default_factory=dict)  # table -> error text if seeding failed
+
+
+@pytest.fixture(scope="session")
+def service() -> Client:
+    return create_client(URL, SERVICE)
+
+
+@pytest.fixture(scope="session")
+def anon() -> Client:
+    return create_client(URL, ANON)
+
+
+def _make_tenant(service: Client, label: str) -> Tenant:
+    tag = uuid.uuid4().hex[:8]
+    # example.test is reserved and rejected by Pydantic's strict EmailStr check.
+    email, password = f"{label}-{tag}@example.com", uuid.uuid4().hex + "Aa1!"
+
+    user = service.auth.admin.create_user(
+        {"email": email, "password": password, "email_confirm": True}
+    ).user  # trigger fn_handle_new_auth_user creates public.users
+
+    org = service.rpc(
+        "fn_create_organization",
+        {"p_name": f"Test {label} {tag}", "p_slug": f"test-{label}-{tag}",
+         "p_timezone": "UTC", "p_admin_user_id": user.id},
+    ).execute().data[0]
+
+    project = service.table("projects").insert(
+        {"organization_id": org["id"], "name": f"{label} project", "created_by": user.id}
+    ).execute().data[0]
+
+    client = create_client(URL, ANON)
+    client.auth.sign_in_with_password({"email": email, "password": password})
+    tenant = Tenant(org["id"], user.id, project["id"], client)
+    _seed(service, tenant, label)
+    return tenant
+
+
+def _seed(service: Client, t: Tenant, label: str) -> None:
+    """One row per tenant in a spread of tables, so isolation tests have real data to leak."""
+    def put(table: str, row: dict):
+        try:
+            data = service.table(table).insert({"organization_id": t.org_id, **row}).execute().data[0]
+            t.seeded[table] = data["id"] if "id" in data else data.get("organization_id")
+            return data
+        except Exception as e:  # report, don't hide: a failed seed is a finding
+            t.seed_errors[table] = str(e)[:300]
+
+    vendor = put("vendors", {"company_name": f"Vendor {label}"})
+    if vendor:
+        put("vendor_contacts", {"vendor_id": vendor["id"], "full_name": f"Contact {label}", "email": f"c-{label}@example.test"})
+    put("holidays", {"holiday_date": "2030-01-01", "name": f"Holiday {label}", "source": "manual"})
+    put("cost_codes", {"code": f"{label.upper()}-100", "name": f"Code {label}"})
+    put("opportunities", {"name": f"Opp {label}", "opportunity_type": "raw_land", "created_by": t.user_id})
+    put("funding_sources", {"project_id": t.project_id, "source_type": "bank_loan", "name": f"Loan {label}",
+                            "committed_amount": 1000, "created_by": t.user_id})
+    put("lessons_learned", {"project_id": t.project_id, "category": "delay", "description": f"Lesson {label}",
+                            "recorded_by": t.user_id})
+    trade = service.table("trades").select("id").limit(1).execute().data
+    if not trade:  # trades is a global table with no seed data yet; create one for the tests
+        trade = service.table("trades").insert({"name": "Test Trade", "phase": "both"}).execute().data
+    if trade:
+        put("tasks", {"project_id": t.project_id, "trade_id": trade[0]["id"], "name": f"Task {label}",
+                      "phase": "development", "bid_type": "competitive", "created_by": t.user_id})
+    else:
+        t.seed_errors["tasks"] = "no rows in trades to reference"
+
+
+@pytest.fixture(scope="session")
+def tenant_a(service) -> Tenant:
+    return _make_tenant(service, "a")
+
+
+@pytest.fixture(scope="session")
+def tenant_b(service) -> Tenant:
+    return _make_tenant(service, "b")

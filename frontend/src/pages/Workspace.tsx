@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
+import { isAxiosError } from "axios";
+import { api, authHeaders, getApiError, type Organization } from "../lib/api";
+import { formatRole } from "../lib/format";
+import { useMyOrganizations } from "../lib/queries";
+import { Avatar, Icon, type IconName } from "../components/ui";
+import { ErrorScreen, LoadingScreen, OrganizationPicker } from "./StatusScreens";
+import { OverviewPage } from "./OverviewPage";
+import { OrganizationPage } from "./OrganizationPage";
+import { TeamPage } from "./TeamPage";
+
+export type Section = "overview" | "organization" | "team";
+
+const PAGES: Record<Section, { label: string; icon: IconName; title: string; description: string }> = {
+  overview: { label: "Overview", icon: "home", title: "Overview", description: "A summary of your organization workspace." },
+  organization: { label: "Organization", icon: "building", title: "Organization settings", description: "Company details, regional defaults and document numbering." },
+  team: { label: "Team", icon: "users", title: "Team", description: "Manage members and invitations." },
+};
+
+export function Workspace({ session, onLogout }: { session: Session; onLogout: () => void }) {
+  const token = session.access_token;
+  const queryClient = useQueryClient();
+  const [section, setSection] = useState<Section>("overview");
+  const organizationQuery = useQuery({
+    queryKey: ["organization", session.user.id],
+    queryFn: async () => (await api.get<Organization>("/organizations/me", { headers: authHeaders(token) })).data,
+  });
+
+  if (organizationQuery.isLoading) return <LoadingScreen label="Opening your workspace…" />;
+  if (organizationQuery.isError) {
+    const error = organizationQuery.error;
+    if (isAxiosError(error) && error.response?.status === 409) {
+      return <OrganizationPicker token={token} onLogout={onLogout} onPicked={() => queryClient.invalidateQueries()} />;
+    }
+    return <ErrorScreen message={getApiError(error)} onRetry={() => organizationQuery.refetch()} onLogout={onLogout} />;
+  }
+  const organization = organizationQuery.data;
+  if (!organization) return null;
+
+  const isAdmin = organization.membership.role === "admin";
+  const page = PAGES[section];
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <OrganizationSwitcher organization={organization} token={token} />
+        <nav className="nav" aria-label="Main">
+          {(Object.keys(PAGES) as Section[]).map((id) => (
+            <button key={id} type="button" className={`nav-item${section === id ? " active" : ""}`}
+              aria-current={section === id ? "page" : undefined} onClick={() => setSection(id)}>
+              <Icon name={PAGES[id].icon} />
+              {PAGES[id].label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <Avatar name={session.user.email ?? "?"} size="sm" />
+          <div className="sidebar-user">
+            <span className="sidebar-user-email" title={session.user.email}>{session.user.email}</span>
+            <span className="sidebar-user-role">{formatRole(organization.membership.role)}</span>
+          </div>
+          <button type="button" className="icon-btn" onClick={onLogout} aria-label="Sign out" title="Sign out">
+            <Icon name="logout" />
+          </button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <div className="page" key={organization.id}>
+          <header className="page-header">
+            <h1>{page.title}</h1>
+            <p>{page.description}</p>
+          </header>
+          {section === "overview" && <OverviewPage organization={organization} token={token} isAdmin={isAdmin} onNavigate={setSection} />}
+          {section === "organization" && <OrganizationPage organization={organization} token={token} isAdmin={isAdmin} />}
+          {section === "team" && <TeamPage organization={organization} token={token} isAdmin={isAdmin} />}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function OrganizationSwitcher({ organization, token }: { organization: Organization; token: string }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const organizationsQuery = useMyOrganizations(token);
+  const switchMutation = useMutation({
+    mutationFn: async (organizationId: string) =>
+      (await api.put("/organizations/active", { organization_id: organizationId }, { headers: authHeaders(token) })).data,
+    onSuccess: () => {
+      setOpen(false);
+      queryClient.invalidateQueries();
+    },
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const others = (organizationsQuery.data ?? []).filter((org) => org.organization_id !== organization.id);
+  const canSwitch = others.length > 0;
+
+  return (
+    <div className="org-switcher" ref={ref}>
+      <button type="button" className={`org-switcher-trigger${canSwitch ? " interactive" : ""}`}
+        onClick={() => canSwitch && setOpen(!open)}
+        aria-haspopup={canSwitch ? "menu" : undefined} aria-expanded={canSwitch ? open : undefined}>
+        <Avatar name={organization.name} square />
+        <span className="org-switcher-text">
+          <span className="org-switcher-name">{organization.name}</span>
+          <span className="org-switcher-meta">{organization.slug}</span>
+        </span>
+        {canSwitch && <Icon name="chevrons" size={14} />}
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <div className="menu-label">Switch organization</div>
+          {others.map((org) => (
+            <button key={org.organization_id} type="button" role="menuitem" className="menu-item"
+              disabled={switchMutation.isPending} onClick={() => switchMutation.mutate(org.organization_id)}>
+              <Avatar name={org.name} square size="sm" />
+              <span className="menu-item-text">
+                <span>{org.name}</span>
+                <small>{formatRole(org.role)}</small>
+              </span>
+            </button>
+          ))}
+          {switchMutation.isError && <div className="menu-error">{getApiError(switchMutation.error)}</div>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,225 @@
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from postgrest.exceptions import APIError
+from supabase import create_client
+
+from conftest import ANON, URL
+
+from app.auth import get_user_id
+from app.main import app
+from app.permissions import require_admin, require_member
+
+api = TestClient(app)
+
+
+def token(tenant) -> str:
+    return tenant.client.auth.get_session().access_token
+
+
+def auth(tenant, **extra) -> dict:
+    return {"Authorization": f"Bearer {token(tenant)}", **extra}
+
+
+def test_health():
+    assert api.get("/health").json() == {"status": "ok"}
+
+
+def test_me_requires_token():
+    assert api.get("/me").status_code == 401
+    assert api.get("/me", headers={"Authorization": "Bearer garbage"}).status_code == 401
+
+
+def test_me_resolves_own_org(tenant_a, tenant_b):
+    assert api.get("/me", headers=auth(tenant_a)).json()["organization_id"] == tenant_a.org_id
+    assert api.get("/me", headers=auth(tenant_b)).json()["organization_id"] == tenant_b.org_id
+
+
+def test_client_cannot_choose_organization(tenant_a, tenant_b):
+    h = auth(tenant_a, **{"X-Organization-Id": tenant_b.org_id})
+    r = api.get(f"/me?organization_id={tenant_b.org_id}", headers=h)
+    assert r.json()["organization_id"] == tenant_a.org_id
+
+
+def test_signup_creates_admin_and_org():
+    tag = uuid.uuid4().hex[:8]
+    email, pw = f"signup-{tag}@example.com", uuid.uuid4().hex + "Aa1!"
+    r = api.post("/signup", json={"email": email, "password": pw, "full_name": "New Admin",
+                                  "organization_name": f"Signup Co {tag}", "slug": f"signup-{tag}"})
+    assert r.status_code == 201, r.text
+
+    c = create_client(URL, ANON)
+    session = c.auth.sign_in_with_password({"email": email, "password": pw}).session
+    me = api.get("/me", headers={"Authorization": f"Bearer {session.access_token}"}).json()
+    assert me["organization_id"] == r.json()["organization_id"]
+    assert me["role"] == "admin"
+
+
+def test_signup_rejects_duplicate_slug(tenant_a, service):
+    slug = service.table("organizations").select("slug").eq("id", tenant_a.org_id).execute().data[0]["slug"]
+    r = api.post("/signup", json={"email": f"dup-{uuid.uuid4().hex[:8]}@example.com", "password": "x" * 12 + "Aa1!",
+                                  "full_name": "X", "organization_name": "X", "slug": slug})
+    assert r.status_code == 409
+
+
+def test_signup_bad_timezone_leaves_no_account():
+    tag = uuid.uuid4().hex[:8]
+    body = {"email": f"tz-{tag}@example.com", "password": uuid.uuid4().hex + "Aa1!", "full_name": "TZ",
+            "organization_name": f"TZ Co {tag}", "slug": f"tz-{tag}", "timezone": "America/NewYork"}
+    r = api.post("/signup", json=body)
+    assert r.status_code == 422, r.text
+    # The account was rolled back, so a corrected retry with the same email succeeds.
+    r = api.post("/signup", json={**body, "timezone": "America/New_York"})
+    assert r.status_code == 201, r.text
+
+
+def test_switch_active_organization(tenant_a, tenant_b, service):
+    tag = uuid.uuid4().hex[:8]
+    email, password = f"switch-{tag}@example.com", uuid.uuid4().hex + "Aa1!"
+    user = service.auth.admin.create_user({"email": email, "password": password, "email_confirm": True}).user
+    orgs = [service.rpc("fn_create_organization", {"p_name": f"Switch {i} {tag}", "p_slug": f"switch-{i}-{tag}",
+                                                   "p_timezone": "UTC", "p_admin_user_id": user.id}).execute().data[0]["id"]
+            for i in (1, 2)]
+    session = create_client(URL, ANON).auth.sign_in_with_password({"email": email, "password": password}).session
+    headers = {"Authorization": f"Bearer {session.access_token}"}
+
+    assert api.get("/me", headers=headers).status_code == 409
+    listed = api.get("/organizations", headers=headers).json()
+    assert {o["organization_id"] for o in listed} == set(orgs)
+
+    assert api.put("/organizations/active", headers=headers, json={"organization_id": orgs[1]}).status_code == 200
+    assert api.get("/me", headers=headers).json()["organization_id"] == orgs[1]
+
+    # Cannot switch into an organization the user does not belong to.
+    r = api.put("/organizations/active", headers=headers, json={"organization_id": tenant_b.org_id})
+    assert r.status_code == 404
+    assert api.get("/me", headers=headers).json()["organization_id"] == orgs[1]
+
+
+def test_organization_profile_read_and_update(tenant_a, tenant_b):
+    headers = auth(tenant_a)
+    current = api.get(f"/organizations/me?organization_id={tenant_b.org_id}", headers=headers)
+    assert current.status_code == 200, current.text
+    assert current.json()["id"] == tenant_a.org_id
+    assert current.json()["membership"]["user_id"] == tenant_a.user_id
+    assert current.json()["membership"]["role"] == "admin"
+
+    updated_name = f"Updated {uuid.uuid4().hex[:8]}"
+    updated = api.patch("/organizations/me", headers=headers, json={
+        "name": updated_name, "organization_id": tenant_b.org_id,
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["name"] == updated_name
+    assert updated.json()["id"] == tenant_a.org_id
+
+    changed = api.patch("/organizations/me", headers=headers, json={
+        "legal_name": "Northgate Builders LLC",
+        "fiscal_year_start_month": 7,
+        "locale": "en-GB",
+    })
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["fiscal_year_start_month"] == 7
+    assert changed.json()["locale"] == "en-GB"
+
+
+def test_invitation_revoke_hides_other_organizations(tenant_a, tenant_b):
+    created = api.post("/invitations", headers=auth(tenant_b), json={
+        "email": f"private-{uuid.uuid4().hex[:8]}@example.com",
+    })
+    assert created.status_code == 201, created.text
+    response = api.delete(f"/invitations/{created.json()['id']}", headers=auth(tenant_a))
+    assert response.status_code == 404, response.text
+
+
+def test_invitation_create_accept_and_revoke(tenant_a, tenant_b, service):
+    headers_a, headers_b = auth(tenant_a), auth(tenant_b)
+    invite = api.post("/invitations", headers=headers_a, json={
+        "email": f"invite-{uuid.uuid4().hex[:8]}@example.com", "role": "project_manager",
+    })
+    assert invite.status_code == 201, invite.text
+    invitation = invite.json()
+    assert "token" in invitation
+    stored = (service.table("organization_invitations").select("token_hash")
+              .eq("id", invitation["id"]).execute().data[0])
+    assert invitation["token"] not in stored["token_hash"]
+
+    # The invitation recipient must be the authenticated account's email.
+    recipient_email = service.table("users").select("email").eq("id", tenant_b.user_id).execute().data[0]["email"]
+    matching = api.post("/invitations", headers=headers_a, json={
+        "email": recipient_email, "role": "project_manager",
+    })
+    assert matching.status_code == 201, matching.text
+    accepted = api.post("/invitations/accept", headers=headers_b,
+                        json={"token": matching.json()["token"]})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["organization_id"] == tenant_a.org_id
+
+    revoked = api.delete(f"/invitations/{invitation['id']}", headers=headers_a)
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["status"] == "revoked"
+
+
+def test_create_organization_requires_auth_and_assigns_admin(service):
+    payload = {"name": "Additional Org", "slug": f"additional-{uuid.uuid4().hex[:8]}", "timezone": "UTC"}
+    assert api.post("/organizations", json=payload).status_code == 401
+
+    tag = uuid.uuid4().hex[:8]
+    email, password = f"org-create-{tag}@example.com", uuid.uuid4().hex + "Aa1!"
+    user = service.auth.admin.create_user({
+        "email": email, "password": password, "email_confirm": True,
+    }).user
+    signed_in = create_client(URL, ANON)
+    session = signed_in.auth.sign_in_with_password({"email": email, "password": password}).session
+    response = api.post("/organizations", headers={
+        "Authorization": f"Bearer {session.access_token}",
+    }, json=payload)
+    assert response.status_code == 201, response.text
+    org_id = response.json()["id"]
+    membership = (service.table("memberships").select("role")
+                  .eq("organization_id", org_id).eq("user_id", user.id).execute().data)
+    assert membership[0]["role"] == "admin"
+    with pytest.raises(APIError):
+        (service.table("memberships").update({"role": "project_manager"})
+         .eq("organization_id", org_id).eq("user_id", user.id).execute())
+
+
+def test_api_routes_have_explicit_auth_dependencies():
+    """Public bootstrap/health routes are allowlisted; other routes must be guarded."""
+    public = {
+        ("GET", "/health"), ("POST", "/signup"),
+        ("GET", "/openapi.json"), ("GET", "/docs"),
+        ("GET", "/docs/oauth2-redirect"), ("GET", "/redoc"),
+    }
+    authenticated_without_membership = {
+        ("POST", "/organizations"),
+        ("GET", "/organizations"),
+        ("PUT", "/organizations/active"),
+        ("POST", "/invitations/accept"),
+    }
+    guarded = {
+        ("GET", "/me"): require_member,
+        ("GET", "/organizations/me"): require_member,
+        ("GET", "/organizations/members"): require_member,
+        ("GET", "/organizations/numbering"): require_member,
+        ("PATCH", "/organizations/me"): require_admin,
+        ("PATCH", "/organizations/numbering"): require_admin,
+        ("GET", "/invitations"): require_admin,
+        ("POST", "/invitations"): require_admin,
+        ("DELETE", "/invitations/{invitation_id}"): require_admin,
+    }
+    methods = {"GET", "POST", "PATCH", "PUT", "DELETE"}
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        for method in methods.intersection(getattr(route, "methods", set())):
+            key = (method, path)
+            if key in public:
+                continue
+            dependencies = route.dependant.dependencies
+            if key in authenticated_without_membership:
+                assert any(dep.call is get_user_id for dep in dependencies), \
+                    f"{key} has no verified-user dependency"
+            else:
+                assert key in guarded, f"Unexpected unreviewed route: {key}"
+                assert any(dep.call is guarded[key] for dep in dependencies), \
+                    f"{key} has no required authorization dependency"
