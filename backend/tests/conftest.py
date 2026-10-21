@@ -9,7 +9,19 @@ import pytest
 from dotenv import load_dotenv
 from supabase import Client, create_client
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+# Tests create real users and organizations, so they must never run against the
+# working project in backend/.env. Locally they read backend/.env.test (the test
+# project); in CI the workflow provides the test project's secrets.
+TEST_ENV = Path(__file__).resolve().parents[1] / ".env.test"
+if TEST_ENV.exists():
+    load_dotenv(TEST_ENV, override=True)
+elif os.environ.get("CI") != "true":
+    pytest.exit(
+        "No backend/.env.test found. Tests write test tenants, so they only run against the "
+        "test Supabase project: copy backend/env.example to backend/.env.test and fill in the "
+        "test project's values.",
+        returncode=2,
+    )
 
 URL = os.environ["SUPABASE_URL"]
 ANON = os.environ["SUPABASE_ANON_KEY"]

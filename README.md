@@ -1,0 +1,73 @@
+# Bid & Vendor Management
+
+Multi-tenant SaaS for construction bid, vendor and financial management.
+FastAPI backend, React + Vite frontend, PostgreSQL on Supabase.
+
+## Environments
+
+Each environment is its own Supabase project. Never point tests at a project
+that holds real data: tests create users and organizations.
+
+| Environment | Used by | Config | Status |
+|---|---|---|---|
+| Dev | local development | `backend/.env`, `frontend/.env.local` | in use |
+| Test | pytest locally and in CI | `backend/.env.test`, GitHub secrets | in use |
+| Staging | pre-release checks | not yet | planned |
+| Production | customers | not yet | planned |
+
+Env files are git-ignored. Templates: `backend/env.example`, `frontend/.env.example`.
+
+## Database
+
+The schema is `supabase/schema_v4_6.sql` plus the files in `supabase/migrations/`,
+applied in name order by the migration runner. It records each file in
+`app_migrations.applied`, so it only runs what a database has not had yet.
+
+```bash
+python scripts/migrate.py            # apply pending files (DATABASE_URL from env or backend/.env)
+python scripts/migrate.py --status   # list applied and pending files
+python scripts/migrate.py --env-file backend/.env.test   # target the test project
+```
+
+To change the database, add a new file `supabase/migrations/YYYYMMDD_description.sql`.
+Never edit a file that has been applied: the runner refuses to continue when an
+applied file's checksum changes. New `SECURITY DEFINER` functions need
+`SET search_path = public, pg_temp` and `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated`,
+or the Supabase security linter flags them.
+
+New Supabase project: enable the `pg_cron` extension first, then run the runner
+against it. It refuses to run on a non-empty, untracked database; for a database
+already built from these files, run `--baseline` once.
+
+## Running locally
+
+```bash
+# backend (from backend/)
+python -m venv ../.venv && ../.venv/Scripts/pip install -r requirements.txt
+../.venv/Scripts/python -m uvicorn app.main:app --reload --port 8000
+
+# frontend (from frontend/)
+npm install
+npm run dev        # http://localhost:5173, proxies /api to port 8000
+```
+
+## Tests
+
+```bash
+cd backend
+../.venv/Scripts/python -m pytest -q
+```
+
+pytest reads `backend/.env.test` and refuses to start without it.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request:
+
+1. applies pending migrations to the test project
+2. runs the backend test suite against it
+3. type-checks and builds the frontend
+
+Runs are serialized because they share the test project. Required repository
+secrets (Settings > Secrets and variables > Actions): `TEST_SUPABASE_URL`,
+`TEST_SUPABASE_ANON_KEY`, `TEST_SUPABASE_SERVICE_ROLE_KEY`, `TEST_DATABASE_URL`.
