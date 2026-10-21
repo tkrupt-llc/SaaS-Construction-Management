@@ -58,7 +58,14 @@ cd backend
 ../.venv/Scripts/python -m pytest -q
 ```
 
-pytest reads `backend/.env.test` and refuses to start without it.
+pytest reads `backend/.env.test` and refuses to start without it. The test
+project must have **Confirm email turned off** (Authentication > Sign In / Providers >
+Email), otherwise sign-up tests would send real emails; pytest checks this too.
+
+Sign-up email confirmation: the dev project keeps Confirm email on, so new
+accounts must click the emailed link before signing in. Until the Phase 4 email
+service (AWS SES), these emails use Supabase's built-in sender, which allows
+only a few emails per hour.
 
 ## CI
 

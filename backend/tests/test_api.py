@@ -48,6 +48,8 @@ def test_signup_creates_admin_and_org():
     r = api.post("/signup", json={"email": email, "password": pw, "full_name": "New Admin",
                                   "organization_name": f"Signup Co {tag}", "slug": f"signup-{tag}"})
     assert r.status_code == 201, r.text
+    # The test project auto-confirms (checked in conftest), so the user can sign in at once.
+    assert r.json()["email_confirmation_required"] is False
 
     c = create_client(URL, ANON)
     session = c.auth.sign_in_with_password({"email": email, "password": pw}).session
@@ -61,6 +63,17 @@ def test_signup_rejects_duplicate_slug(tenant_a, service):
     r = api.post("/signup", json={"email": f"dup-{uuid.uuid4().hex[:8]}@example.com", "password": "x" * 12 + "Aa1!",
                                   "full_name": "X", "organization_name": "X", "slug": slug})
     assert r.status_code == 409
+
+
+def test_signup_rejects_existing_email(service):
+    tag = uuid.uuid4().hex[:8]
+    email = f"taken-{tag}@example.com"
+    service.auth.admin.create_user({"email": email, "password": uuid.uuid4().hex + "Aa1!", "email_confirm": True})
+    r = api.post("/signup", json={"email": email.upper(), "password": uuid.uuid4().hex + "Aa1!",
+                                  "full_name": "X", "organization_name": "X", "slug": f"taken-{tag}"})
+    assert r.status_code == 409, r.text
+    # No organization was created for the rejected sign-up.
+    assert not service.table("organizations").select("id").eq("slug", f"taken-{tag}").execute().data
 
 
 def test_signup_bad_timezone_leaves_no_account():

@@ -1,6 +1,8 @@
 """Two-tenant test harness: two isolated organizations, each with an admin user
 and one project, plus a signed-in client per tenant and a service client."""
+import json
 import os
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +29,25 @@ URL = os.environ["SUPABASE_URL"]
 ANON = os.environ["SUPABASE_ANON_KEY"]
 SERVICE = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 SCHEMA_FILE = Path(__file__).resolve().parents[2] / "supabase" / "schema_v4_6.sql"
+
+
+def _require_auto_confirm() -> None:
+    """Sign-up tests use @example.com addresses. With "Confirm email" on, every run
+    would send real confirmation emails that bounce, so the test project must
+    auto-confirm. Supabase Auth's public settings endpoint reports it."""
+    request = urllib.request.Request(f"{URL}/auth/v1/settings", headers={"apikey": ANON})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        settings = json.load(response)
+    if not settings.get("mailer_autoconfirm"):
+        pytest.exit(
+            "The test project has 'Confirm email' turned on, so sign-up tests would send real "
+            "emails. Turn it off in the test project: Authentication > Sign In / Providers > "
+            "Email > Confirm email.",
+            returncode=2,
+        )
+
+
+_require_auto_confirm()
 
 
 @dataclass

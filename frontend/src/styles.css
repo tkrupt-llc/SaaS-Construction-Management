@@ -137,6 +137,8 @@ code, .mono { font-family: var(--font-mono); }
 
 .link-btn { padding: 0; border: 0; color: var(--primary); background: none; font-size: inherit; font-weight: 500; }
 .link-btn:hover { text-decoration: underline; }
+.link-btn:disabled { opacity: .6; text-decoration: none; }
+.form-note { margin: 0; color: var(--text-tertiary); font-size: 13px; }
 
 /* ---------------------------------------------------------------------------
    Forms

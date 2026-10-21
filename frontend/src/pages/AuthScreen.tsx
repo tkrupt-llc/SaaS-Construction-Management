@@ -51,6 +51,9 @@ export function AuthScreen({ invitationToken, onAuthenticated }: {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // Set when the account exists but its email is not confirmed yet.
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [resending, setResending] = useState(false);
   const zones = useMemo(() => timezoneOptions(timezone), [timezone]);
 
   const isSignup = mode === "signup";
@@ -60,12 +63,26 @@ export function AuthScreen({ invitationToken, onAuthenticated }: {
     setMode(next);
     setError("");
     setMessage("");
+    setUnconfirmed(false);
+  }
+
+  async function resendConfirmation() {
+    if (!supabase || !email) return;
+    setResending(true);
+    setError("");
+    const { error: resendError } = await supabase.auth.resend({
+      type: "signup", email, options: { emailRedirectTo: location.origin },
+    });
+    setResending(false);
+    if (resendError) setError(resendError.message);
+    else setMessage(`A new confirmation link is on its way to ${email}.`);
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
     setMessage("");
+    setUnconfirmed(false);
     setBusy(true);
     try {
       if (!supabase) throw new Error("Supabase Auth is not configured.");
@@ -90,12 +107,24 @@ export function AuthScreen({ invitationToken, onAuthenticated }: {
           onAuthenticated(data.session, true);
           return;
         }
-        await api.post("/signup", {
+        const { data: created } = await api.post<{ email_confirmation_required: boolean }>("/signup", {
           email, password, full_name: fullName,
           organization_name: organizationName, slug: slug.replace(/^-+|-+$/g, ""), timezone,
         });
+        if (created.email_confirmation_required) {
+          setMode("signin");
+          setPassword("");
+          setUnconfirmed(true);
+          setMessage(`Your workspace is ready. We sent a confirmation link to ${email}: click it to activate your account, then sign in.`);
+          return;
+        }
       }
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password });
+      if (authError?.code === "email_not_confirmed") {
+        setUnconfirmed(true);
+        setError("Please confirm your email address first. Use the link we sent to your inbox.");
+        return;
+      }
       if (authError) throw authError;
       if (!data.session) throw new Error("Sign-in completed without a session. Please try again.");
       onAuthenticated(data.session);
@@ -161,6 +190,14 @@ export function AuthScreen({ invitationToken, onAuthenticated }: {
 
             {error && <Notice>{error}</Notice>}
             {message && <Notice tone="info">{message}</Notice>}
+            {unconfirmed && email && (
+              <p className="form-note">
+                Didn’t get the email?{" "}
+                <button type="button" className="link-btn" onClick={resendConfirmation} disabled={resending}>
+                  {resending ? "Sending…" : "Resend confirmation link"}
+                </button>
+              </p>
+            )}
 
             <button className="btn btn-primary btn-lg btn-block" disabled={busy} type="submit">
               {busy ? <><Spinner />Please wait…</> : submitLabel}

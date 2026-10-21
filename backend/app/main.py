@@ -3,7 +3,10 @@ import re
 from fastapi import Depends, FastAPI, HTTPException
 from postgrest.exceptions import APIError
 from pydantic import BaseModel, EmailStr, Field, field_validator
+from supabase import create_client
+from supabase_auth.errors import AuthApiError, AuthWeakPasswordError
 
+from .config import get_settings
 from .db import get_service_client
 from .context import Context
 from .permissions import require_member
@@ -39,16 +42,33 @@ def signup(body: SignupBody):
 
     if db.table("organizations").select("id").eq("slug", body.slug).execute().data:
         raise HTTPException(409, "Organization slug already taken")
+    # Checked here because Supabase's sign-up does not report an existing address
+    # as an error: it returns a placeholder user, or re-sends the confirmation.
+    if db.table("users").select("id").eq("email", str(body.email).lower()).execute().data:
+        raise HTTPException(409, "An account with this email already exists. Sign in instead.")
 
-    # email_confirm=True skips email verification: replace with real confirmation
-    # once the email service (Phase 4) exists.
+    # Supabase's normal sign-up, not the admin API: when the project requires
+    # email confirmation (Authentication > Sign In / Providers > Confirm email) it
+    # sends the confirmation email, and the user cannot sign in until they click it.
+    # Email goes through Supabase's built-in sender until the Phase 4 email service.
+    # A client per request, because sign-up may store a session on the client.
+    settings = get_settings()
+    auth_client = create_client(settings.supabase_url, settings.supabase_anon_key)
     try:
-        user = db.auth.admin.create_user({
-            "email": body.email, "password": body.password, "email_confirm": True,
-            "user_metadata": {"full_name": body.full_name},
+        user = auth_client.auth.sign_up({
+            "email": str(body.email), "password": body.password,
+            "options": {"data": {"full_name": body.full_name}, "email_redirect_to": settings.frontend_url},
         }).user
-    except Exception:
-        raise HTTPException(409, "Could not create user (email may already be registered)")
+    except AuthWeakPasswordError as exc:
+        raise HTTPException(422, exc.message) from exc
+    except AuthApiError as exc:
+        if exc.status == 429:
+            raise HTTPException(429, "Too many sign-up emails were sent recently. Please try again in a few minutes.") from exc
+        if exc.code in ("user_already_exists", "email_exists"):
+            raise HTTPException(409, "An account with this email already exists. Sign in instead.") from exc
+        raise HTTPException(422, exc.message or "Could not create the account") from exc
+    if user is None or not user.identities:
+        raise HTTPException(409, "An account with this email already exists. Sign in instead.")
 
     try:
         org = db.rpc("fn_create_organization", {
@@ -69,7 +89,12 @@ def signup(body: SignupBody):
         if "unknown timezone" in message:
             raise HTTPException(422, "Unknown timezone: use an IANA name such as America/New_York") from exc
         raise HTTPException(422, "Could not create organization") from exc
-    return {"organization_id": org["id"], "user_id": user.id}
+    return {
+        "organization_id": org["id"],
+        "user_id": user.id,
+        # False when the project does not require confirmation (the test project).
+        "email_confirmation_required": user.email_confirmed_at is None,
+    }
 
 
 @app.get("/me")
