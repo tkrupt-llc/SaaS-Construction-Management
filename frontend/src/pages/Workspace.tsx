@@ -15,7 +15,7 @@ export type Section = "overview" | "organization" | "team";
 
 const PAGES: Record<Section, { label: string; icon: IconName; title: string; description: string }> = {
   overview: { label: "Overview", icon: "home", title: "Overview", description: "A summary of your organization workspace." },
-  organization: { label: "Organization", icon: "building", title: "Organization settings", description: "Company details, regional defaults and document numbering." },
+  organization: { label: "Organization", icon: "building", title: "Organization settings", description: "Company details and regional defaults." },
   team: { label: "Team", icon: "users", title: "Team", description: "Manage members and invitations." },
 };
 

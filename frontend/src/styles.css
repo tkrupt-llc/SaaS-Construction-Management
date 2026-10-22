@@ -234,13 +234,10 @@ code, .mono { font-family: var(--font-mono); }
 .table td { padding: 12px 20px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: #fcfcfd; }
-.col-prefix { width: 160px; }
-.col-digits { width: 110px; }
 .col-date { width: 140px; white-space: nowrap; }
 .col-action { width: 110px; text-align: right; }
 .cell-title { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 500; }
 .cell-meta { color: var(--text-tertiary); font-size: 13px; }
-.preview { padding: 3px 8px; border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--surface-hover); font-size: 13px; }
 .person { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .person-text { display: flex; flex-direction: column; min-width: 0; }
 .person-text .cell-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

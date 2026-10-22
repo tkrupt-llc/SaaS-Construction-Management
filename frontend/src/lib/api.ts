@@ -68,16 +68,6 @@ export type OrganizationMember = {
   joined_at: string;
 };
 
-export type NumberingFormat = {
-  counter_key: string;
-  label: string;
-  description: string;
-  scope: "organization" | "contract" | "bid_package";
-  in_use: boolean;
-  prefix: string;
-  padding: number;
-};
-
 export function authHeaders(token: string) {
   return { Authorization: `Bearer ${token}` };
 }

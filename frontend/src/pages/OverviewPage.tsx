@@ -39,7 +39,7 @@ export function OverviewPage({ organization, token, isAdmin, onNavigate }: {
           <p>
             {next
               ? "Finish setting up so your team can start issuing bid packages and tracking vendor contracts together."
-              : "Your workspace is set up. Invite more of your team or fine-tune document numbering at any time."}
+              : "Your workspace is set up. Invite more of your team whenever you’re ready."}
           </p>
           <button type="button" className="btn btn-inverse" onClick={() => onNavigate(next?.section ?? "team")}>
             {next ? next.action : "Go to team"}<Icon name="arrowRight" />

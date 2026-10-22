@@ -65,43 +65,6 @@ class OrganizationUpdate(BaseModel):
         return value
 
 
-class NumberingFormat(BaseModel):
-    """Effective numbering for one document type, as returned to clients."""
-    counter_key: str
-    label: str
-    description: str
-    scope: str
-    in_use: bool
-    prefix: str
-    padding: int
-
-
-class NumberingFormatUpdate(BaseModel):
-    counter_key: str = Field(min_length=1, max_length=40)
-    prefix: str = Field(min_length=1, max_length=16)
-    padding: int = Field(ge=1, le=12)
-
-    @field_validator("prefix")
-    @classmethod
-    def normalize_prefix(cls, value: str) -> str:
-        value = value.strip().upper()
-        if not re.fullmatch(r"[A-Z0-9]+(?:-[A-Z0-9]+)*", value):
-            raise ValueError("Prefix may contain letters, numbers, and single hyphens")
-        return value
-
-
-class NumberingUpdate(BaseModel):
-    formats: list[NumberingFormatUpdate] = Field(min_length=1, max_length=50)
-
-    @field_validator("formats")
-    @classmethod
-    def unique_keys(cls, value: list[NumberingFormatUpdate]) -> list[NumberingFormatUpdate]:
-        keys = [item.counter_key for item in value]
-        if len(keys) != len(set(keys)):
-            raise ValueError("Each document type may appear only once")
-        return value
-
-
 class OrganizationProfile(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str

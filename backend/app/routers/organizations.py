@@ -6,7 +6,7 @@ from ..context import Context
 from ..db import get_service_client
 from ..permissions import require_admin, require_member
 from ..schemas.organizations import (
-    ActiveOrganization, NumberingFormat, NumberingUpdate, OrganizationCreate, OrganizationProfile, OrganizationUpdate,
+    ActiveOrganization, OrganizationCreate, OrganizationProfile, OrganizationUpdate,
 )
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -127,29 +127,6 @@ def list_organization_members(ctx: Context = Depends(require_member)):
         for membership in memberships
         if membership["user_id"] in users_by_id
     ]
-
-
-@router.get("/numbering", response_model=list[NumberingFormat])
-def get_document_numbering(ctx: Context = Depends(require_member)):
-    """Effective format for every counter key: the organization's override or the platform default."""
-    return get_service_client().rpc("fn_numbering_formats", {"p_organization_id": ctx.organization_id}).execute().data
-
-
-@router.patch("/numbering", response_model=list[NumberingFormat])
-def update_document_numbering(body: NumberingUpdate, ctx: Context = Depends(require_admin)):
-    db = get_service_client()
-    known = {row["key"] for row in db.table("document_counter_types").select("key").execute().data}
-    unknown = sorted({item.counter_key for item in body.formats} - known)
-    if unknown:
-        raise HTTPException(422, f"Unknown document type: {', '.join(unknown)}")
-    rows = [{"organization_id": ctx.organization_id, "counter_key": item.counter_key,
-             "prefix": item.prefix, "padding": item.padding, "updated_by": ctx.user_id}
-            for item in body.formats]
-    try:
-        db.table("organization_numbering_formats").upsert(rows, on_conflict="organization_id,counter_key").execute()
-    except APIError as exc:
-        raise HTTPException(422, "Invalid numbering format") from exc
-    return db.rpc("fn_numbering_formats", {"p_organization_id": ctx.organization_id}).execute().data
 
 
 @router.patch("/me", response_model=OrganizationProfile)

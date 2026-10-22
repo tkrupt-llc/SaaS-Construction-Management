@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
-  type MyOrganization, type NumberingFormat, type OrganizationMember, type PendingInvitation,
+  type MyOrganization, type OrganizationMember, type PendingInvitation,
 } from "./api";
 
 // Organization-scoped data is keyed by organization id, so switching the
@@ -19,13 +19,6 @@ export function usePendingInvitations(token: string, organizationId: string, ena
     queryKey: ["invitations", organizationId],
     enabled,
     queryFn: async () => (await api.get<PendingInvitation[]>("/invitations", { headers: authHeaders(token) })).data,
-  });
-}
-
-export function useNumbering(token: string, organizationId: string) {
-  return useQuery({
-    queryKey: ["numbering", organizationId],
-    queryFn: async () => (await api.get<NumberingFormat[]>("/organizations/numbering", { headers: authHeaders(token) })).data,
   });
 }
 

@@ -1,4 +1,4 @@
-"""Cross-tenant tests for the organization endpoints and per-tenant numbering.
+"""Cross-tenant tests for the organization endpoints and per-organization numbering sequences.
 
 Uses its own tenants (x, y): the session tenants are changed by earlier tests
 (tenant B joins tenant A and switches its active organization)."""
@@ -45,11 +45,6 @@ def bare(service):
     return org["id"], client
 
 
-def formats_by_key(response) -> dict:
-    assert response.status_code == 200, response.text
-    return {row["counter_key"]: row for row in response.json()}
-
-
 # --- Members, organization list, switching -----------------------------------
 
 def test_members_list_only_own_organization(x, y):
@@ -76,63 +71,46 @@ def test_cannot_switch_into_other_organization(x, y):
 
 
 # --- Numbering ---------------------------------------------------------------
+# One scheme for every organization (document_counter_types); each organization
+# still has its own sequences.
 
-def test_numbering_lists_every_counter_key(x):
-    formats = formats_by_key(api.get("/organizations/numbering", headers=headers(x.client)))
-    assert {"contract", "change_order", "addendum", "purchase_order", "invoice"} <= set(formats)
-    assert formats["contract"]["scope"] == "organization"
-    assert formats["change_order"]["scope"] == "contract"
-
-
-def test_numbering_update_changes_only_own_organization(x, y, service):
-    before_y = formats_by_key(api.get("/organizations/numbering", headers=headers(y.client)))
-
-    updated = api.patch("/organizations/numbering", headers=headers(x.client), json={
-        "organization_id": y.org_id,  # must be ignored
-        "formats": [{"counter_key": "contract", "prefix": "xcon", "padding": 6}],
-    })
-    after_x = formats_by_key(updated)
-    assert (after_x["contract"]["prefix"], after_x["contract"]["padding"]) == ("XCON", 6)
-
-    assert formats_by_key(api.get("/organizations/numbering", headers=headers(y.client))) == before_y
-    # Scoped to this test's tenants: earlier runs leave their own XCON rows behind.
-    owners = (service.table("organization_numbering_formats").select("organization_id")
-              .eq("counter_key", "contract").eq("prefix", "XCON")
-              .in_("organization_id", [x.org_id, y.org_id]).execute().data)
-    assert {row["organization_id"] for row in owners} == {x.org_id}
+def next_number(service, tenant, key, scope_id=None):
+    return service.rpc("fn_next_document_number", {
+        "p_organization_id": tenant.org_id, "p_counter_key": key, "p_scope_id": scope_id or tenant.org_id,
+    }).execute().data
 
 
-def test_numbering_rejects_unknown_key_and_duplicates(x):
-    unknown = api.patch("/organizations/numbering", headers=headers(x.client),
-                        json={"formats": [{"counter_key": "nope", "prefix": "N", "padding": 3}]})
-    assert unknown.status_code == 422
-    duplicate = api.patch("/organizations/numbering", headers=headers(x.client), json={"formats": [
-        {"counter_key": "invoice", "prefix": "A", "padding": 3},
-        {"counter_key": "invoice", "prefix": "B", "padding": 3},
-    ]})
-    assert duplicate.status_code == 422
+def formatted(service, tenant, key, value):
+    return service.rpc("fn_format_document_number", {
+        "p_organization_id": tenant.org_id, "p_counter_key": key, "p_value": value,
+    }).execute().data
 
 
-def test_numbers_are_per_organization_and_formatted(x, y, service):
-    def next_number(tenant, key="purchase_order"):
-        return service.rpc("fn_next_document_number", {
-            "p_organization_id": tenant.org_id, "p_counter_key": key, "p_scope_id": tenant.org_id,
-        }).execute().data
+def test_numbering_endpoints_are_gone(x):
+    assert api.get("/organizations/numbering", headers=headers(x.client)).status_code in (404, 405)
+    assert api.patch("/organizations/numbering", headers=headers(x.client), json={}).status_code in (404, 405)
 
-    def formatted(tenant, key, value):
-        return service.rpc("fn_format_document_number", {
-            "p_organization_id": tenant.org_id, "p_counter_key": key, "p_value": value,
-        }).execute().data
 
-    first_x = next_number(x)
-    assert next_number(x) == first_x + 1
-    assert next_number(y) == 1  # y's sequence is independent of x's
+def test_every_organization_uses_the_same_format(x, y, service):
+    scheme = {row["key"]: row for row in service.table("document_counter_types").select("*").execute().data}
+    assert {"contract", "change_order", "addendum"} <= set(scheme)
+    for key in ("contract", "change_order", "addendum"):
+        expected = scheme[key]["default_prefix"] + "-" + "7".rjust(scheme[key]["default_padding"], "0")
+        assert formatted(service, x, key, 7) == formatted(service, y, key, 7) == expected
+    assert formatted(service, x, "contract", 123456) == "CON-123456"  # never truncated
 
-    api.patch("/organizations/numbering", headers=headers(x.client),
-              json={"formats": [{"counter_key": "invoice", "prefix": "XI", "padding": 4}]})
-    assert formatted(x, "invoice", 12) == "XI-0012"
-    assert formatted(y, "invoice", 12) == "INV-00012"  # y still on the platform default
-    assert formatted(x, "invoice", 123456) == "XI-123456"  # never truncated
+
+def test_sequences_are_per_organization(x, y, service):
+    first_x = next_number(service, x, "purchase_order")
+    assert next_number(service, x, "purchase_order") == first_x + 1
+    assert next_number(service, y, "purchase_order") == 1  # y's sequence is independent of x's
+
+
+def test_scoped_sequences_restart_per_scope(x, service):
+    contract_a, contract_b = str(uuid.uuid4()), str(uuid.uuid4())
+    assert next_number(service, x, "change_order", contract_a) == 1
+    assert next_number(service, x, "change_order", contract_a) == 2
+    assert next_number(service, x, "change_order", contract_b) == 1
 
 
 def test_next_number_is_concurrency_safe(x):
@@ -148,18 +126,14 @@ def test_next_number_is_concurrency_safe(x):
     assert sorted(numbers) == list(range(min(numbers), min(numbers) + 20))
 
 
-def test_clients_cannot_touch_counters_or_formats(x, y):
+def test_clients_cannot_touch_counters_or_scheme(x, y):
     try:
         counters = x.client.table("document_counters").select("*").execute().data
         assert counters == []
     except APIError:
         pass  # no access at all is also isolated
-    assert x.client.table("organization_numbering_formats").select("organization_id") \
-        .eq("organization_id", y.org_id).execute().data == []
     with pytest.raises(APIError):
-        x.client.table("organization_numbering_formats").insert(
-            {"organization_id": x.org_id, "counter_key": "addendum", "prefix": "HACK", "padding": 3}
-        ).execute()
+        x.client.table("document_counter_types").update({"default_prefix": "HACK"}).eq("key", "contract").execute()
     with pytest.raises(APIError):
         x.client.rpc("fn_next_document_number", {
             "p_organization_id": y.org_id, "p_counter_key": "contract", "p_scope_id": y.org_id,
