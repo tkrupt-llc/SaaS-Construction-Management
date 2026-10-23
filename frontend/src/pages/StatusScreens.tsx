@@ -1,6 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
 import { api, authHeaders, getApiError } from "../lib/api";
-import { formatRole } from "../lib/format";
 import { useMyOrganizations } from "../lib/queries";
 import { Avatar, CenteredScreen, Icon, Notice, Spinner } from "../components/ui";
 
@@ -81,7 +80,7 @@ export function OrganizationPicker({ token, onPicked, onLogout }: { token: strin
                 <Avatar name={org.name} square />
                 <span className="choice-text">
                   <span className="choice-title">{org.name}</span>
-                  <span className="choice-meta">{formatRole(org.role)}</span>
+                  <span className="choice-meta">{org.role_name}</span>
                 </span>
                 {pickMutation.isPending && pickMutation.variables === org.organization_id ? <Spinner /> : <Icon name="arrowRight" />}
               </button>

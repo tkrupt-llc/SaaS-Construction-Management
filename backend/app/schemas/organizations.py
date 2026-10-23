@@ -65,6 +65,16 @@ class OrganizationUpdate(BaseModel):
         return value
 
 
+class Membership(BaseModel):
+    """The caller's own membership: role key, display name and effective permissions."""
+    model_config = ConfigDict(extra="ignore")
+    user_id: str
+    role: str
+    role_name: str
+    is_active: bool
+    permissions: list[str]
+
+
 class OrganizationProfile(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
@@ -75,4 +85,4 @@ class OrganizationProfile(BaseModel):
     fiscal_year_start_month: int = 1
     locale: str = "en-US"
     currency: str = "USD"
-    membership: dict[str, str | bool] | None = None
+    membership: Membership | None = None

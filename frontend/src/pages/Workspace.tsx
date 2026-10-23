@@ -3,20 +3,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { isAxiosError } from "axios";
 import { api, authHeaders, getApiError, type Organization } from "../lib/api";
-import { formatRole } from "../lib/format";
 import { useMyOrganizations } from "../lib/queries";
 import { Avatar, Icon, type IconName } from "../components/ui";
 import { ErrorScreen, LoadingScreen, OrganizationPicker } from "./StatusScreens";
 import { OverviewPage } from "./OverviewPage";
 import { OrganizationPage } from "./OrganizationPage";
+import { RolesPage } from "./RolesPage";
 import { TeamPage } from "./TeamPage";
 
-export type Section = "overview" | "organization" | "team";
+export type Section = "overview" | "organization" | "team" | "roles";
 
 const PAGES: Record<Section, { label: string; icon: IconName; title: string; description: string }> = {
   overview: { label: "Overview", icon: "home", title: "Overview", description: "A summary of your organization workspace." },
   organization: { label: "Organization", icon: "building", title: "Organization settings", description: "Company details and regional defaults." },
   team: { label: "Team", icon: "users", title: "Team", description: "Manage members and invitations." },
+  roles: { label: "Roles", icon: "shield", title: "Roles & permissions", description: "Who can do what in your organization." },
 };
 
 export function Workspace({ session, onLogout }: { session: Session; onLogout: () => void }) {
@@ -39,7 +40,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
   const organization = organizationQuery.data;
   if (!organization) return null;
 
-  const isAdmin = organization.membership.role === "admin";
+  const can = (permission: string) => organization.membership.permissions.includes(permission);
   const page = PAGES[section];
 
   return (
@@ -59,7 +60,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
           <Avatar name={session.user.email ?? "?"} size="sm" />
           <div className="sidebar-user">
             <span className="sidebar-user-email" title={session.user.email}>{session.user.email}</span>
-            <span className="sidebar-user-role">{formatRole(organization.membership.role)}</span>
+            <span className="sidebar-user-role">{organization.membership.role_name}</span>
           </div>
           <button type="button" className="icon-btn" onClick={onLogout} aria-label="Sign out" title="Sign out">
             <Icon name="logout" />
@@ -73,9 +74,10 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             <h1>{page.title}</h1>
             <p>{page.description}</p>
           </header>
-          {section === "overview" && <OverviewPage organization={organization} token={token} isAdmin={isAdmin} onNavigate={setSection} />}
-          {section === "organization" && <OrganizationPage organization={organization} token={token} isAdmin={isAdmin} />}
-          {section === "team" && <TeamPage organization={organization} token={token} isAdmin={isAdmin} />}
+          {section === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")} canManage={can("organization.manage")} onNavigate={setSection} />}
+          {section === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
+          {section === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")} />}
+          {section === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")} />}
         </div>
       </main>
     </div>
@@ -136,7 +138,7 @@ function OrganizationSwitcher({ organization, token }: { organization: Organizat
               <Avatar name={org.name} square size="sm" />
               <span className="menu-item-text">
                 <span>{org.name}</span>
-                <small>{formatRole(org.role)}</small>
+                <small>{org.role_name}</small>
               </span>
             </button>
           ))}

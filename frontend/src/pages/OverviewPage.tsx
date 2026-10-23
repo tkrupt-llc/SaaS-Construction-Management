@@ -1,14 +1,14 @@
 import type { Organization } from "../lib/api";
-import { MONTHS, formatRole } from "../lib/format";
+import { MONTHS } from "../lib/format";
 import { useMembers, usePendingInvitations } from "../lib/queries";
 import { Card, Icon, OrbitArt, type IconName } from "../components/ui";
 import type { Section } from "./Workspace";
 
-export function OverviewPage({ organization, token, isAdmin, onNavigate }: {
-  organization: Organization; token: string; isAdmin: boolean; onNavigate: (section: Section) => void;
+export function OverviewPage({ organization, token, canInvite, canManage, onNavigate }: {
+  organization: Organization; token: string; canInvite: boolean; canManage: boolean; onNavigate: (section: Section) => void;
 }) {
   const members = useMembers(token, organization.id);
-  const invitations = usePendingInvitations(token, organization.id, isAdmin);
+  const invitations = usePendingInvitations(token, organization.id, canInvite);
   const memberCount = members.data?.length;
   const pendingCount = invitations.data?.length;
 
@@ -24,7 +24,7 @@ export function OverviewPage({ organization, token, isAdmin, onNavigate }: {
       done: (memberCount ?? 0) > 1 || (pendingCount ?? 0) > 0,
       title: "Invite your team",
       description: "Bring project managers and admins into the workspace.",
-      action: isAdmin ? "Invite members" : "View team",
+      action: canInvite ? "Invite members" : "View team",
       section: "team" as const,
     },
   ];
@@ -54,8 +54,8 @@ export function OverviewPage({ organization, token, isAdmin, onNavigate }: {
 
       <div className="stats">
         <Stat icon="users" label="Members" value={memberCount ?? "—"} />
-        {isAdmin && <Stat icon="mail" label="Pending invitations" value={pendingCount ?? "—"} />}
-        <Stat icon="shield" label="Your role" value={formatRole(organization.membership.role)} />
+        {canInvite && <Stat icon="mail" label="Pending invitations" value={pendingCount ?? "—"} />}
+        <Stat icon="shield" label="Your role" value={organization.membership.role_name} />
       </div>
 
       <div className="grid-2">
@@ -75,7 +75,7 @@ export function OverviewPage({ organization, token, isAdmin, onNavigate }: {
         </Card>
 
         <Card title="Organization details"
-          actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate("organization")}>{isAdmin ? "Edit" : "View"}</button>}>
+          actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate("organization")}>{canManage ? "Edit" : "View"}</button>}>
           <dl className="details">
             <Detail label="Display name" value={organization.name} />
             <Detail label="Legal name" value={organization.legal_name} />

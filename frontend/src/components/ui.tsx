@@ -3,7 +3,7 @@ import { initials } from "../lib/format";
 
 export type IconName =
   | "home" | "building" | "users" | "check" | "copy" | "logout"
-  | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield";
+  | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield" | "plus" | "minus";
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></>,
@@ -20,6 +20,8 @@ const iconPaths: Record<IconName, ReactNode> = {
   file: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>,
   layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 13 9 5 9-5" /></>,
   shield: <><path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z" /><path d="m9 12 2 2 4-4" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M6 12h12" />,
 };
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
@@ -110,8 +112,8 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
-export function RoleBadge({ role }: { role: string }) {
-  return <Badge tone={role === "admin" ? "primary" : "neutral"}>{role === "admin" ? "Admin" : "Project manager"}</Badge>;
+export function RoleBadge({ role, name }: { role: string; name: string }) {
+  return <Badge tone={role === "admin" ? "primary" : "neutral"}>{name}</Badge>;
 }
 
 export function Avatar({ name, square, size = "md" }: { name: string; square?: boolean; size?: "sm" | "md" | "lg" }) {

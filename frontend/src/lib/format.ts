@@ -3,11 +3,6 @@ export const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
-export function formatRole(role: string): string {
-  const text = role.replaceAll("_", " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }

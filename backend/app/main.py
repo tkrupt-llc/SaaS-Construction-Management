@@ -10,12 +10,13 @@ from .config import get_settings
 from .db import get_service_client
 from .context import Context
 from .permissions import require_member
-from .routers import health, invitations, organizations
+from .routers import health, invitations, organizations, roles
 
 app = FastAPI(title="Bid Management SaaS API")
 app.include_router(health.router)
 app.include_router(organizations.router)
 app.include_router(invitations.router)
+app.include_router(roles.router)
 
 
 class SignupBody(BaseModel):
@@ -99,4 +100,5 @@ def signup(body: SignupBody):
 
 @app.get("/me")
 def me(ctx: Context = Depends(require_member)):
-    return {"user_id": ctx.user_id, "organization_id": ctx.organization_id, "role": ctx.role}
+    return {"user_id": ctx.user_id, "organization_id": ctx.organization_id, "role": ctx.role,
+            "permissions": sorted(ctx.permissions)}

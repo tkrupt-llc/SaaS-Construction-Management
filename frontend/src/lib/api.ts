@@ -19,7 +19,9 @@ api.interceptors.request.use(async (config) => {
 export type Membership = {
   user_id: string;
   role: string;
+  role_name: string;
   is_active: boolean;
+  permissions: string[];
 };
 
 export type Organization = {
@@ -38,7 +40,8 @@ export type MyOrganization = {
   organization_id: string;
   name: string;
   slug: string;
-  role: "admin" | "project_manager";
+  role: string;
+  role_name: string;
   is_active: boolean;
 };
 
@@ -50,7 +53,7 @@ export type OrganizationUpdate = Pick<
 export type Invitation = {
   id: string;
   email: string;
-  role: "admin" | "project_manager";
+  role: string;
   expires_at: string;
   token: string;
 };
@@ -64,7 +67,8 @@ export type OrganizationMember = {
   user_id: string;
   email: string;
   full_name: string;
-  role: "admin" | "project_manager";
+  role: string;
+  role_name: string;
   joined_at: string;
 };
 
@@ -82,3 +86,20 @@ export function getApiError(error: unknown): string {
   }
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
+
+export type Role = {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  permissions: string[];
+  member_count: number;
+};
+
+export type Permission = {
+  key: string;
+  module: string;
+  label: string;
+  description: string;
+};

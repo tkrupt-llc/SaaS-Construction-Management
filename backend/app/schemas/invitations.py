@@ -1,16 +1,10 @@
-from enum import Enum
-
 from pydantic import BaseModel, EmailStr, Field
-
-
-class MemberRole(str, Enum):
-    admin = "admin"
-    project_manager = "project_manager"
 
 
 class InvitationCreate(BaseModel):
     email: EmailStr
-    role: MemberRole = MemberRole.project_manager
+    # Key of one of the organization's roles; the database checks it exists.
+    role: str = Field(default="project_manager", pattern=r"^[a-z][a-z0-9_]{0,19}$")
     valid_days: int = Field(default=7, ge=1, le=30)
 
 

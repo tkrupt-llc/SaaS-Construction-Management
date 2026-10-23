@@ -4,11 +4,11 @@ import { api, authHeaders, getApiError, type Organization } from "../lib/api";
 import { MONTHS, currencyOptions, normalizeSlugInput, timezoneOptions } from "../lib/format";
 import { Card, Field, Notice, SelectField, Spinner } from "../components/ui";
 
-export function OrganizationPage({ organization, token, isAdmin }: { organization: Organization; token: string; isAdmin: boolean }) {
+export function OrganizationPage({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   return (
     <div className="stack-lg">
-      {!isAdmin && <Notice tone="info">Only organization admins can change these settings.</Notice>}
-      <ProfileCard organization={organization} token={token} isAdmin={isAdmin} />
+      {!canEdit && <Notice tone="info">You can view these settings. Changing them needs the “Manage organization” permission.</Notice>}
+      <ProfileCard organization={organization} token={token} canEdit={canEdit} />
     </div>
   );
 }
@@ -30,7 +30,7 @@ function toForm(organization: Organization): ProfileForm {
   };
 }
 
-function ProfileCard({ organization, token, isAdmin }: { organization: Organization; token: string; isAdmin: boolean }) {
+function ProfileCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   const queryClient = useQueryClient();
   const initial = useMemo(() => toForm(organization), [organization]);
   const [form, setForm] = useState(initial);
@@ -70,7 +70,7 @@ function ProfileCard({ organization, token, isAdmin }: { organization: Organizat
   return (
     <form onSubmit={submit}>
       <Card title="General" description="How your organization appears across the workspace."
-        footer={isAdmin && (
+        footer={canEdit && (
           <>
             <div className="card-footer-status">
               {mutation.isError && <span className="text-danger">{getApiError(mutation.error)}</span>}
@@ -82,7 +82,7 @@ function ProfileCard({ organization, token, isAdmin }: { organization: Organizat
             </button>
           </>
         )}>
-        <fieldset className="form-grid" disabled={!isAdmin || mutation.isPending}>
+        <fieldset className="form-grid" disabled={!canEdit || mutation.isPending}>
           <Field label="Display name" value={form.name} onChange={(e) => update("name", e.target.value)} required maxLength={255} />
           <Field label="Legal entity name" value={form.legal_name} placeholder="Registered company name"
             onChange={(e) => update("legal_name", e.target.value)} maxLength={255} />

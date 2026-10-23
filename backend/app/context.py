@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import Depends, HTTPException
 
@@ -11,6 +11,10 @@ class Context:
     user_id: str
     organization_id: str
     role: str
+    permissions: frozenset[str] = field(default_factory=frozenset)
+
+    def can(self, permission: str) -> bool:
+        return permission in self.permissions
 
 
 def get_context(user_id: str = Depends(get_user_id)) -> Context:
@@ -33,4 +37,7 @@ def get_context(user_id: str = Depends(get_user_id)) -> Context:
         if len(rows) > 1:
             raise HTTPException(409, "Multiple organizations: set an active organization first")
         chosen = rows[0]
-    return Context(user_id, chosen["organization_id"], chosen["role"])
+    permissions = db.rpc("fn_member_permissions", {
+        "p_organization_id": chosen["organization_id"], "p_user_id": user_id,
+    }).execute().data or []
+    return Context(user_id, chosen["organization_id"], chosen["role"], frozenset(permissions))

@@ -1,10 +1,14 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
 from ..auth import get_user_id
 from ..context import Context
 from ..db import get_service_client
-from ..permissions import require_admin, require_member
+from ..errors import db_error
+from ..permissions import require_member, require_permission
+from ..schemas.roles import MemberRoleUpdate
 from ..schemas.organizations import (
     ActiveOrganization, OrganizationCreate, OrganizationProfile, OrganizationUpdate,
 )
@@ -26,7 +30,19 @@ def _with_membership(organization: dict, user_id: str) -> dict:
     settings = (db.table("organization_settings").select("currency")
                 .eq("organization_id", organization["id"]).execute().data)
     currency = settings[0]["currency"] if settings else "USD"
-    return {**organization, "currency": currency, "membership": membership[0]}
+    member = membership[0]
+    names = _role_names(organization["id"])
+    permissions = db.rpc("fn_member_permissions", {
+        "p_organization_id": organization["id"], "p_user_id": user_id,
+    }).execute().data or []
+    return {**organization, "currency": currency, "membership": {
+        **member, "role_name": names.get(member["role"], member["role"]), "permissions": permissions,
+    }}
+
+
+def _role_names(organization_id: str) -> dict[str, str]:
+    rows = get_service_client().table("roles").select("key,name").eq("organization_id", organization_id).execute().data
+    return {row["key"]: row["name"] for row in rows}
 
 
 @router.post("", status_code=201, response_model=OrganizationProfile)
@@ -73,9 +89,16 @@ def create_organization(body: OrganizationCreate, user_id: str = Depends(get_use
 def list_my_organizations(user_id: str = Depends(get_user_id)):
     """Organizations the caller can work in. Needs no active organization, so a
     user with several memberships can always pick one."""
-    rows = get_service_client().rpc("fn_my_organizations", {"p_user_id": user_id}).execute().data
-    return [{"organization_id": r["organization_id"], "name": r["name"], "slug": r["slug"],
-             "role": r["role"], "is_active": r["is_active_context"]} for r in rows]
+    db = get_service_client()
+    rows = db.rpc("fn_my_organizations", {"p_user_id": user_id}).execute().data
+    names = {}
+    if rows:
+        roles = (db.table("roles").select("organization_id,key,name")
+                 .in_("organization_id", [r["organization_id"] for r in rows]).execute().data)
+        names = {(role["organization_id"], role["key"]): role["name"] for role in roles}
+    return [{"organization_id": r["organization_id"], "name": r["name"], "slug": r["slug"], "role": r["role"],
+             "role_name": names.get((r["organization_id"], r["role"]), r["role"]),
+             "is_active": r["is_active_context"]} for r in rows]
 
 
 @router.put("/active")
@@ -101,7 +124,7 @@ def get_organization(ctx: Context = Depends(require_member)):
 
 
 @router.get("/members")
-def list_organization_members(ctx: Context = Depends(require_member)):
+def list_organization_members(ctx: Context = Depends(require_permission("members.view"))):
     db = get_service_client()
     memberships = (db.table("memberships").select("user_id,role,created_at")
                    .eq("organization_id", ctx.organization_id).eq("is_active", True)
@@ -112,6 +135,7 @@ def list_organization_members(ctx: Context = Depends(require_member)):
     user_ids = [membership["user_id"] for membership in memberships]
     users = (db.table("users").select("id,email,full_name,is_active,deleted_at")
              .in_("id", user_ids).execute().data)
+    role_names = _role_names(ctx.organization_id)
     users_by_id = {
         user["id"]: user for user in users
         if user["is_active"] and user["deleted_at"] is None
@@ -122,6 +146,7 @@ def list_organization_members(ctx: Context = Depends(require_member)):
             "email": users_by_id[membership["user_id"]]["email"],
             "full_name": users_by_id[membership["user_id"]]["full_name"],
             "role": membership["role"],
+            "role_name": role_names.get(membership["role"], membership["role"]),
             "joined_at": membership["created_at"],
         }
         for membership in memberships
@@ -129,8 +154,33 @@ def list_organization_members(ctx: Context = Depends(require_member)):
     ]
 
 
+@router.patch("/members/{user_id}")
+def change_member_role(user_id: UUID, body: MemberRoleUpdate,
+                       ctx: Context = Depends(require_permission("members.manage"))):
+    try:
+        membership = get_service_client().rpc("fn_set_member_role", {
+            "p_organization_id": ctx.organization_id, "p_user_id": str(user_id),
+            "p_role": body.role, "p_actor": ctx.user_id,
+        }).execute().data[0]
+    except APIError as exc:
+        raise db_error(exc) from exc
+    return {"user_id": membership["user_id"], "role": membership["role"],
+            "role_name": _role_names(ctx.organization_id).get(membership["role"], membership["role"])}
+
+
+@router.delete("/members/{user_id}", status_code=204)
+def remove_member(user_id: UUID, ctx: Context = Depends(require_permission("members.manage"))):
+    """Deactivate the membership. The account itself stays; the person loses access here."""
+    try:
+        get_service_client().rpc("fn_deactivate_member", {
+            "p_organization_id": ctx.organization_id, "p_user_id": str(user_id), "p_actor": ctx.user_id,
+        }).execute()
+    except APIError as exc:
+        raise db_error(exc) from exc
+
+
 @router.patch("/me", response_model=OrganizationProfile)
-def update_organization(body: OrganizationUpdate, ctx: Context = Depends(require_admin)):
+def update_organization(body: OrganizationUpdate, ctx: Context = Depends(require_permission("organization.manage"))):
     changes = body.model_dump(exclude_unset=True)
     currency = changes.pop("currency", None)
     if not changes and currency is None:

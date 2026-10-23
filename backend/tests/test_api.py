@@ -9,7 +9,7 @@ from conftest import ANON, URL
 
 from app.auth import get_user_id
 from app.main import app
-from app.permissions import require_admin, require_member
+from app.permissions import require_member
 
 api = TestClient(app)
 
@@ -197,8 +197,9 @@ def test_create_organization_requires_auth_and_assigns_admin(service):
          .eq("organization_id", org_id).eq("user_id", user.id).execute())
 
 
-def test_api_routes_have_explicit_auth_dependencies():
-    """Public bootstrap/health routes are allowlisted; other routes must be guarded."""
+def test_api_routes_have_explicit_auth_dependencies(service):
+    """Every route is reviewed: public, signed-in without membership, any member, or a
+    named permission from the catalog. A new route fails here until it is classified."""
     public = {
         ("GET", "/health"), ("POST", "/signup"),
         ("GET", "/openapi.json"), ("GET", "/docs"),
@@ -210,15 +211,27 @@ def test_api_routes_have_explicit_auth_dependencies():
         ("PUT", "/organizations/active"),
         ("POST", "/invitations/accept"),
     }
-    guarded = {
-        ("GET", "/me"): require_member,
-        ("GET", "/organizations/me"): require_member,
-        ("GET", "/organizations/members"): require_member,
-        ("PATCH", "/organizations/me"): require_admin,
-        ("GET", "/invitations"): require_admin,
-        ("POST", "/invitations"): require_admin,
-        ("DELETE", "/invitations/{invitation_id}"): require_admin,
+    any_member = {
+        ("GET", "/me"),
+        ("GET", "/organizations/me"),
+        ("GET", "/roles"),
+        ("GET", "/permissions"),
     }
+    needs_permission = {
+        ("GET", "/organizations/members"): "members.view",
+        ("PATCH", "/organizations/me"): "organization.manage",
+        ("GET", "/invitations"): "members.invite",
+        ("POST", "/invitations"): "members.invite",
+        ("DELETE", "/invitations/{invitation_id}"): "members.invite",
+        ("POST", "/roles"): "roles.manage",
+        ("PATCH", "/roles/{role_id}"): "roles.manage",
+        ("DELETE", "/roles/{role_id}"): "roles.manage",
+        ("PATCH", "/organizations/members/{user_id}"): "members.manage",
+        ("DELETE", "/organizations/members/{user_id}"): "members.manage",
+    }
+    catalog = {row["key"] for row in service.table("permissions").select("key").execute().data}
+    assert set(needs_permission.values()) <= catalog, "a route requires a permission missing from the catalog"
+
     methods = {"GET", "POST", "PATCH", "PUT", "DELETE"}
     for route in app.routes:
         path = getattr(route, "path", "")
@@ -226,11 +239,12 @@ def test_api_routes_have_explicit_auth_dependencies():
             key = (method, path)
             if key in public:
                 continue
-            dependencies = route.dependant.dependencies
+            calls = [dep.call for dep in route.dependant.dependencies]
             if key in authenticated_without_membership:
-                assert any(dep.call is get_user_id for dep in dependencies), \
-                    f"{key} has no verified-user dependency"
+                assert get_user_id in calls, f"{key} has no verified-user dependency"
+            elif key in any_member:
+                assert require_member in calls, f"{key} has no membership dependency"
             else:
-                assert key in guarded, f"Unexpected unreviewed route: {key}"
-                assert any(dep.call is guarded[key] for dep in dependencies), \
-                    f"{key} has no required authorization dependency"
+                assert key in needs_permission, f"Unexpected unreviewed route: {key}"
+                required = {getattr(call, "required_permission", None) for call in calls}
+                assert needs_permission[key] in required, f"{key} does not require {needs_permission[key]}"
