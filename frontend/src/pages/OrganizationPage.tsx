@@ -2,12 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type Organization } from "../lib/api";
 import { MONTHS, currencyOptions, normalizeSlugInput, timezoneOptions } from "../lib/format";
-import { Card, Field, Notice, SelectField, Spinner } from "../components/ui";
+import { Card, Field, SelectField, Spinner } from "../components/ui";
 
 export function OrganizationPage({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   return (
     <div className="stack-lg">
-      {!canEdit && <Notice tone="info">You can view these settings. Changing them needs the “Manage organization” permission.</Notice>}
       <ProfileCard organization={organization} token={token} canEdit={canEdit} />
     </div>
   );

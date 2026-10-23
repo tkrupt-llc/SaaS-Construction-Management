@@ -41,16 +41,20 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
   if (!organization) return null;
 
   const can = (permission: string) => organization.membership.permissions.includes(permission);
-  const page = PAGES[section];
+  // Sections that need a permission to appear in the navigation.
+  const visible = (Object.keys(PAGES) as Section[]).filter((id) => id !== "roles" || can("roles.manage"));
+  // If access changes (e.g. your role was edited), fall back to the overview.
+  const current: Section = visible.includes(section) ? section : "overview";
+  const page = PAGES[current];
 
   return (
     <div className="app">
       <aside className="sidebar">
         <OrganizationSwitcher organization={organization} token={token} />
         <nav className="nav" aria-label="Main">
-          {(Object.keys(PAGES) as Section[]).map((id) => (
-            <button key={id} type="button" className={`nav-item${section === id ? " active" : ""}`}
-              aria-current={section === id ? "page" : undefined} onClick={() => setSection(id)}>
+          {visible.map((id) => (
+            <button key={id} type="button" className={`nav-item${current === id ? " active" : ""}`}
+              aria-current={current === id ? "page" : undefined} onClick={() => setSection(id)}>
               <Icon name={PAGES[id].icon} />
               {PAGES[id].label}
             </button>
@@ -74,10 +78,10 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             <h1>{page.title}</h1>
             <p>{page.description}</p>
           </header>
-          {section === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")} canManage={can("organization.manage")} onNavigate={setSection} />}
-          {section === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
-          {section === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")} />}
-          {section === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")} />}
+          {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")} canManage={can("organization.manage")} onNavigate={setSection} />}
+          {current === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
+          {current === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")} />}
+          {current === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")} />}
         </div>
       </main>
     </div>

@@ -15,8 +15,6 @@ export function RolesPage({ organization, token, canManage }: { organization: Or
 
   return (
     <div className="stack-lg">
-      {!canManage && <Notice tone="info">You can see every role and what it allows. Changing roles needs the “Manage roles” permission.</Notice>}
-
       {editing && (
         <RoleEditor key={editing.mode === "edit" ? editing.role.id : "new"} organizationId={organization.id} token={token}
           role={editing.mode === "edit" ? editing.role : null} catalog={catalog}

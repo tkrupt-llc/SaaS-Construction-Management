@@ -13,10 +13,10 @@ export function TeamPage({ organization, token, canInvite, canManageMembers }: {
   const roleNames = useMemo(() => new Map(roles.map((role) => [role.key, role.name])), [roles]);
   return (
     <div className="stack-lg">
-      {canInvite
-        ? <InviteCard organizationId={organization.id} token={token} roles={roles}
-            myPermissions={organization.membership.permissions} created={created} onCreated={setCreated} />
-        : <Notice tone="info">Inviting people needs the “Invite members” permission.</Notice>}
+      {canInvite && (
+        <InviteCard organizationId={organization.id} token={token} roles={roles}
+          myPermissions={organization.membership.permissions} created={created} onCreated={setCreated} />
+      )}
       <MembersCard organizationId={organization.id} token={token} currentUserId={organization.membership.user_id}
         canManage={canManageMembers} roles={roles} myPermissions={organization.membership.permissions} />
       {canInvite && (
