@@ -20,21 +20,15 @@ def list_permissions(ctx: Context = Depends(require_member)):
 
 
 def _roles(organization_id: str) -> list[dict]:
-    db = get_service_client()
-    roles = (db.table("roles").select("id,key,name,description,is_system")
-             .eq("organization_id", organization_id).order("is_system", desc=True).order("name")
-             .execute().data)
-    grants = (db.table("role_permissions").select("role_id,permission_key")
-              .eq("organization_id", organization_id).execute().data)
-    members = (db.table("memberships").select("role")
-               .eq("organization_id", organization_id).eq("is_active", True).execute().data)
-    by_role: dict[str, list[str]] = {}
-    for grant in grants:
-        by_role.setdefault(grant["role_id"], []).append(grant["permission_key"])
-    counts: dict[str, int] = {}
-    for member in members:
-        counts[member["role"]] = counts.get(member["role"], 0) + 1
-    return [{**role, "permissions": sorted(by_role.get(role["id"], [])), "member_count": counts.get(role["key"], 0)}
+    # One query: each role with its permissions and active members embedded.
+    roles = (get_service_client().table("roles")
+             .select("id,key,name,description,is_system,role_permissions(permission_key),memberships(user_id)")
+             .eq("organization_id", organization_id).eq("memberships.is_active", True)
+             .order("is_system", desc=True).order("name").execute().data)
+    return [{"id": role["id"], "key": role["key"], "name": role["name"], "description": role["description"],
+             "is_system": role["is_system"],
+             "permissions": sorted(grant["permission_key"] for grant in role["role_permissions"]),
+             "member_count": len(role["memberships"])}
             for role in roles]
 
 

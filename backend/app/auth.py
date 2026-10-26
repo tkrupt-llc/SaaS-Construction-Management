@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import Depends, Header, HTTPException
-from supabase_auth.helpers import decode_jwt
 
 from .db import get_service_client
 
@@ -13,6 +12,7 @@ class AuthSession:
     user_id: str
     aal: str | None                  # 'aal1' (password) or 'aal2' (passed an MFA check)
     signed_in_at: datetime | None    # when this session began
+    session_id: str | None = None    # auth.sessions row; gone once the user signs out
 
 
 def _signed_in_at(claims: dict) -> datetime | None:
@@ -24,22 +24,32 @@ def _signed_in_at(claims: dict) -> datetime | None:
 
 
 def get_auth_session(authorization: str | None = Header(default=None)) -> AuthSession:
-    """Verify the bearer token with Supabase Auth and read its claims."""
+    """Verify the bearer token's signature and expiry and read its claims.
+
+    Verified locally against the project's cached public keys (ES256), with no
+    call to Supabase Auth. That alone does not notice a sign-out, so routes use
+    get_user_id or get_context, which also confirm the session still exists."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Missing bearer token")
     token = authorization.split(" ", 1)[1].strip()
     if not token:
         raise HTTPException(401, "Missing bearer token")
     try:
-        user = get_service_client().auth.get_user(token).user
+        response = get_service_client().auth.get_claims(token)
     except Exception:
         raise HTTPException(401, "Invalid or expired token")
-    if user is None:
+    claims = response["claims"] if response else {}
+    # A signed-in user's token; API keys and anonymous tokens carry no user.
+    if claims.get("role") != "authenticated" or not claims.get("sub") or not claims.get("session_id"):
         raise HTTPException(401, "Invalid or expired token")
-    # Supabase Auth has just accepted this token, so its payload can be trusted.
-    claims = decode_jwt(token)["payload"]
-    return AuthSession(user.id, claims.get("aal"), _signed_in_at(claims))
+    return AuthSession(claims["sub"], claims.get("aal"), _signed_in_at(claims), claims["session_id"])
 
 
 def get_user_id(session: AuthSession = Depends(get_auth_session)) -> str:
+    """The signed-in user, for routes that need no organization."""
+    alive = get_service_client().rpc("fn_session_alive", {
+        "p_user_id": session.user_id, "p_session_id": session.session_id,
+    }).execute().data
+    if not alive:
+        raise HTTPException(401, "Invalid or expired token")
     return session.user_id

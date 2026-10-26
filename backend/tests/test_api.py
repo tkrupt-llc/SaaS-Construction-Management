@@ -37,6 +37,28 @@ def test_me_resolves_own_org(tenant_a, tenant_b):
     assert api.get("/me", headers=auth(tenant_b)).json()["organization_id"] == tenant_b.org_id
 
 
+def test_signed_out_token_is_refused_at_once(service):
+    """Tokens are verified locally, so a sign-out must still end access before the
+    token expires: the backend checks the session still exists."""
+    tag = uuid.uuid4().hex[:8]
+    email, password = f"signout-{tag}@example.com", uuid.uuid4().hex + "Aa1!"
+    user = service.auth.admin.create_user({"email": email, "password": password, "email_confirm": True}).user
+    service.rpc("fn_create_organization", {"p_name": f"Signout {tag}", "p_slug": f"signout-{tag}",
+                                           "p_timezone": "UTC", "p_admin_user_id": user.id}).execute()
+    client = create_client(URL, ANON)
+    headers = {"Authorization": f"Bearer {client.auth.sign_in_with_password({'email': email, 'password': password}).session.access_token}"}
+    assert api.get("/me", headers=headers).status_code == 200
+    assert api.get("/organizations", headers=headers).status_code == 200
+
+    client.auth.sign_out()
+    assert api.get("/me", headers=headers).status_code == 401              # organization routes
+    assert api.get("/organizations", headers=headers).status_code == 401   # signed-in-only routes
+
+
+def test_anon_key_is_not_a_user_token():
+    assert api.get("/me", headers={"Authorization": f"Bearer {ANON}"}).status_code == 401
+
+
 def test_client_cannot_choose_organization(tenant_a, tenant_b):
     h = auth(tenant_a, **{"X-Organization-Id": tenant_b.org_id})
     r = api.get(f"/me?organization_id={tenant_b.org_id}", headers=h)
