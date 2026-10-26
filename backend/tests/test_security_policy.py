@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from supabase_auth.helpers import decode_jwt
 
 from conftest import _make_tenant
 from test_roles_permissions import add_member, headers
@@ -144,7 +145,10 @@ def test_session_length(service, org):
     assert status("aal1", now) == "mfa_required"
 
     # A sign-in older than the limit is refused by the backend with its own code.
-    app.dependency_overrides[get_auth_session] = lambda: AuthSession(org.user_id, "aal2", now - timedelta(hours=2))
+    # The session is the admin's real one, so only its sign-in time is faked.
+    session_id = decode_jwt(org.client.auth.get_session().access_token)["payload"]["session_id"]
+    app.dependency_overrides[get_auth_session] = lambda: AuthSession(
+        org.user_id, "aal2", now - timedelta(hours=2), session_id)
     try:
         expired = api.get("/me")
     finally:

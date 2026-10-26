@@ -18,25 +18,29 @@ router = APIRouter(prefix="/organizations", tags=["organizations"])
 ORGANIZATION_FIELDS = "id,name,legal_name,slug,timezone,fiscal_year_start_month,locale"
 
 
-def _with_membership(organization: dict, user_id: str) -> dict:
+def _profile(organization_id: str, user_id: str, permissions: frozenset[str] | None = None) -> dict:
+    """The organization as the caller sees it, with their membership. One query
+    (membership, role name, organization and currency embedded); permissions come
+    from the request context when the caller has one."""
     db = get_service_client()
-    membership = (db.table("memberships").select("user_id,role,is_active")
-                  .eq("organization_id", organization["id"]).eq("user_id", user_id)
-                  .eq("is_active", True).execute().data)
-    if not membership:
+    rows = (db.table("memberships")
+            .select(f"user_id,role,is_active,roles(name),organizations!inner({ORGANIZATION_FIELDS},organization_settings(currency))")
+            .eq("organization_id", organization_id).eq("user_id", user_id).eq("is_active", True)
+            .execute().data)
+    if not rows:
         # A service-role query returning no membership is treated as not found,
         # avoiding disclosure of an organization without a valid caller link.
         raise HTTPException(404, "Organization not found")
-    settings = (db.table("organization_settings").select("currency")
-                .eq("organization_id", organization["id"]).execute().data)
-    currency = settings[0]["currency"] if settings else "USD"
-    member = membership[0]
-    names = _role_names(organization["id"])
-    permissions = db.rpc("fn_member_permissions", {
-        "p_organization_id": organization["id"], "p_user_id": user_id,
-    }).execute().data or []
-    return {**organization, "currency": currency, "membership": {
-        **member, "role_name": names.get(member["role"], member["role"]), "permissions": permissions,
+    member = rows[0]
+    organization = dict(member["organizations"])
+    settings = organization.pop("organization_settings", None) or {}
+    if permissions is None:
+        permissions = db.rpc("fn_member_permissions", {
+            "p_organization_id": organization_id, "p_user_id": user_id,
+        }).execute().data or []
+    return {**organization, "currency": settings.get("currency", "USD"), "membership": {
+        "user_id": member["user_id"], "role": member["role"], "is_active": member["is_active"],
+        "role_name": (member["roles"] or {}).get("name", member["role"]), "permissions": sorted(permissions),
     }}
 
 
@@ -74,15 +78,12 @@ def create_organization(body: OrganizationCreate, user_id: str = Depends(get_use
         "fiscal_year_start_month": body.fiscal_year_start_month,
         "locale": body.locale,
     }
-    organization = (get_service_client().table("organizations").update(profile_fields)
-                    .eq("id", organization["id"])
-                    .select(ORGANIZATION_FIELDS)
-                    .execute().data[0])
+    get_service_client().table("organizations").update(profile_fields).eq("id", organization["id"]).execute()
     if body.currency:
         get_service_client().table("organization_settings").update(
             {"currency": body.currency, "updated_by": user_id}
         ).eq("organization_id", organization["id"]).execute()
-    return _with_membership(organization, user_id)
+    return _profile(organization["id"], user_id)
 
 
 @router.get("")
@@ -116,11 +117,7 @@ def set_active_organization(body: ActiveOrganization, user_id: str = Depends(get
 
 @router.get("/me", response_model=OrganizationProfile)
 def get_organization(ctx: Context = Depends(require_member)):
-    rows = (get_service_client().table("organizations").select(ORGANIZATION_FIELDS)
-            .eq("id", ctx.organization_id).execute().data)
-    if not rows:
-        raise HTTPException(404, "Organization not found")
-    return _with_membership(rows[0], ctx.user_id)
+    return _profile(ctx.organization_id, ctx.user_id, ctx.permissions)
 
 
 @router.get("/members")
@@ -203,7 +200,4 @@ def update_organization(body: OrganizationUpdate, ctx: Context = Depends(require
             if "duplicate key" in message or "organizations_slug_key" in message:
                 raise HTTPException(409, "Organization slug already taken") from exc
             raise HTTPException(422, "Invalid organization profile") from exc
-    rows = db.table("organizations").select(ORGANIZATION_FIELDS).eq("id", ctx.organization_id).execute().data
-    if not rows:
-        raise HTTPException(404, "Organization not found")
-    return _with_membership(rows[0], ctx.user_id)
+    return _profile(ctx.organization_id, ctx.user_id, ctx.permissions)
