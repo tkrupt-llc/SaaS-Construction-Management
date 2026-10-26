@@ -3,7 +3,7 @@ import { initials } from "../lib/format";
 
 export type IconName =
   | "home" | "building" | "users" | "check" | "copy" | "logout"
-  | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield" | "plus" | "minus";
+  | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield" | "plus" | "minus" | "lock";
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></>,
@@ -22,6 +22,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   shield: <><path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z" /><path d="m9 12 2 2 4-4" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M6 12h12" />,
+  lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
 };
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {

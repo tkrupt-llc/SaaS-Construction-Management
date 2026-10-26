@@ -61,6 +61,12 @@ cd backend
 pytest reads `backend/.env.test` and refuses to start without it. The test
 project must have **Confirm email turned off** (Authentication > Sign In / Providers >
 Email), otherwise sign-up tests would send real emails; pytest checks this too.
+It must also keep **TOTP (App Authenticator) MFA** enabled (Authentication >
+Multi-Factor, on by default): the sign-in policy tests enroll authenticators.
+
+Sign-in policy (MFA, session length) is enforced by the backend on every
+organization-scoped request and by RLS through `fn_user_org_ids`. Both use
+`fn_session_status`, which reads the access token's `aal` and `amr` claims.
 
 Sign-up email confirmation: the dev project keeps Confirm email on, so new
 accounts must click the emailed link before signing in. Until the Phase 4 email

@@ -216,6 +216,7 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/organizations/me"),
         ("GET", "/roles"),
         ("GET", "/permissions"),
+        ("GET", "/organizations/security"),
     }
     needs_permission = {
         ("GET", "/organizations/members"): "members.view",
@@ -228,6 +229,9 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("DELETE", "/roles/{role_id}"): "roles.manage",
         ("PATCH", "/organizations/members/{user_id}"): "members.manage",
         ("DELETE", "/organizations/members/{user_id}"): "members.manage",
+        ("PUT", "/organizations/security"): "security.manage",
+        ("GET", "/organizations/security/members"): "security.manage",
+        ("DELETE", "/organizations/members/{user_id}/mfa"): "security.manage",
     }
     catalog = {row["key"] for row in service.table("permissions").select("key").execute().data}
     assert set(needs_permission.values()) <= catalog, "a route requires a permission missing from the catalog"
