@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from postgrest.exceptions import APIError
 from supabase import create_client
 
+from app_routes import api_routes, dependency_calls
 from conftest import ANON, URL
 
 from app.auth import get_user_id
@@ -236,33 +237,21 @@ def test_api_routes_have_explicit_auth_dependencies(service):
     catalog = {row["key"] for row in service.table("permissions").select("key").execute().data}
     assert set(needs_permission.values()) <= catalog, "a route requires a permission missing from the catalog"
 
-    def all_routes():
-        # FastAPI 0.162+ keeps included routers as _IncludedRouter entries without a
-        # path; their routes come from effective_route_contexts().
-        for route in app.routes:
-            if hasattr(route, "effective_route_contexts"):
-                yield from route.effective_route_contexts()
-            else:
-                yield route
-
-    methods = {"GET", "POST", "PATCH", "PUT", "DELETE"}
     seen = set()
-    for route in all_routes():
-        path = getattr(route, "path", "")
-        for method in methods.intersection(getattr(route, "methods", None) or set()):
-            key = (method, path)
-            seen.add(key)
-            if key in public:
-                continue
-            calls = [dep.call for dep in route.dependant.dependencies]
-            if key in authenticated_without_membership:
-                assert get_user_id in calls, f"{key} has no verified-user dependency"
-            elif key in any_member:
-                assert require_member in calls, f"{key} has no membership dependency"
-            else:
-                assert key in needs_permission, f"Unexpected unreviewed route: {key}"
-                required = {getattr(call, "required_permission", None) for call in calls}
-                assert needs_permission[key] in required, f"{key} does not require {needs_permission[key]}"
+    for method, path, route in api_routes():
+        key = (method, path)
+        seen.add(key)
+        if key in public:
+            continue
+        calls = dependency_calls(route)
+        if key in authenticated_without_membership:
+            assert get_user_id in calls, f"{key} has no verified-user dependency"
+        elif key in any_member:
+            assert require_member in calls, f"{key} has no membership dependency"
+        else:
+            assert key in needs_permission, f"Unexpected unreviewed route: {key}"
+            required = {getattr(call, "required_permission", None) for call in calls}
+            assert needs_permission[key] in required, f"{key} does not require {needs_permission[key]}"
 
     # Every classified route was actually found, so the checks above cannot pass vacuously.
     missing = (authenticated_without_membership | any_member | set(needs_permission)) - seen
