@@ -36,11 +36,13 @@ function Showcase() {
 
 type Mode = "signin" | "signup";
 
-export function AuthScreen({ invitationToken, onAuthenticated }: {
+export function AuthScreen({ invitationToken, notice = "", onAuthenticated }: {
   invitationToken: string;
+  /** Why the user was signed out, e.g. the session length ran out. */
+  notice?: string;
   onAuthenticated: (session: Session, joined?: boolean) => void;
 }) {
-  const [mode, setMode] = useState<Mode>(invitationToken ? "signin" : "signup");
+  const [mode, setMode] = useState<Mode>(invitationToken || notice ? "signin" : "signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -158,6 +160,7 @@ export function AuthScreen({ invitationToken, onAuthenticated }: {
           </div>
 
           <form className="stack" onSubmit={submit}>
+            {notice && !isSignup && <Notice tone="info">{notice}</Notice>}
             {isSignup && (
               <Field label="Full name" autoComplete="name" placeholder="Jordan Lee" value={fullName}
                 onChange={(e) => setFullName(e.target.value)} required />

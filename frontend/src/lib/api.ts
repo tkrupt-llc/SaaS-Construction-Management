@@ -16,6 +16,15 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+// The backend refuses a request whose sign-in is older than the organization
+// allows. The app listens for this and signs the user out.
+export const SESSION_EXPIRED_EVENT = "app:session-expired";
+
+api.interceptors.response.use(undefined, (error) => {
+  if (getApiErrorCode(error) === "session_expired") window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  return Promise.reject(error);
+});
+
 export type Membership = {
   user_id: string;
   role: string;
@@ -80,12 +89,37 @@ export function getApiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const detail = error.response?.data?.detail;
     if (typeof detail === "string") return detail;
+    // Sign-in policy errors carry { code, message }.
+    if (detail && typeof detail === "object" && typeof detail.message === "string") return detail.message;
     // Pydantic prefixes custom validator messages with "Value error, ".
     if (Array.isArray(detail)) return detail.map((item) => String(item.msg).replace(/^Value error, /, "")).join(" ");
     if (!error.response) return "Could not reach the API. Is the backend running?";
   }
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
+
+/** "mfa_required" or "session_expired" when the organization's sign-in policy refused the request. */
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (!axios.isAxiosError(error)) return undefined;
+  const detail = error.response?.data?.detail;
+  return detail && typeof detail === "object" && typeof detail.code === "string" ? detail.code : undefined;
+}
+
+export type SecurityPolicy = {
+  require_mfa: boolean;
+  session_max_hours: number | null;
+  /** When the caller's own sign-in ends under the policy; null without a limit. */
+  session_expires_at: string | null;
+  /** Whether the caller's current session passed an authenticator check. */
+  mfa_verified: boolean;
+};
+
+export type MemberMfa = {
+  user_id: string;
+  email: string;
+  full_name: string;
+  mfa_enabled: boolean;
+};
 
 export type Role = {
   id: string;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
-import { api, authHeaders, getApiError } from "./lib/api";
+import { api, authHeaders, getApiError, SESSION_EXPIRED_EVENT } from "./lib/api";
 import { supabase, supabaseConfigured } from "./lib/supabase";
 import { AuthScreen } from "./pages/AuthScreen";
 import { AcceptInvitationScreen, LoadingScreen, SetupRequiredScreen } from "./pages/StatusScreens";
@@ -12,6 +12,8 @@ function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [inviteToken, setInviteToken] = useState(new URLSearchParams(location.search).get("invite") ?? "");
+  // Why the user was signed out, shown on the sign-in screen.
+  const [signedOutNotice, setSignedOutNotice] = useState("");
 
   useEffect(() => {
     if (!supabase) { setAuthReady(true); return; }
@@ -25,6 +27,15 @@ function App() {
     });
     return () => { alive = false; subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    const onExpired = () => {
+      setSignedOutNotice("Your session has ended under your organization’s sign-in policy. Sign in again to continue.");
+      void logout();
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  });
 
   function clearInvite() {
     setInviteToken("");
@@ -50,7 +61,8 @@ function App() {
   if (!supabaseConfigured) return <SetupRequiredScreen />;
   if (!authReady) return <LoadingScreen label="Loading…" />;
   if (!session) {
-    return <AuthScreen invitationToken={inviteToken} onAuthenticated={(nextSession, joined) => {
+    return <AuthScreen invitationToken={inviteToken} notice={signedOutNotice} onAuthenticated={(nextSession, joined) => {
+      setSignedOutNotice("");
       setSession(nextSession);
       if (joined) clearInvite();
     }} />;

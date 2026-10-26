@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
-  type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
+  type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
+  type SecurityPolicy,
 } from "./api";
+import { supabase } from "./supabase";
 
 // Organization-scoped data is keyed by organization id, so switching the
 // active organization never shows another organization's cached rows.
@@ -34,6 +36,33 @@ export function usePermissionCatalog(token: string) {
     queryKey: ["permission-catalog"],
     queryFn: async () => (await api.get<Permission[]>("/permissions", { headers: authHeaders(token) })).data,
     staleTime: 10 * 60_000,
+  });
+}
+
+export function useSecurityPolicy(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["security", organizationId],
+    queryFn: async () => (await api.get<SecurityPolicy>("/organizations/security", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useMemberMfa(token: string, organizationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["member-mfa", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<MemberMfa[]>("/organizations/security/members", { headers: authHeaders(token) })).data,
+  });
+}
+
+/** The signed-in user's verified authenticator, from Supabase Auth (null when none). */
+export function useMyAuthenticator(userId: string) {
+  return useQuery({
+    queryKey: ["mfa-factor", userId],
+    queryFn: async () => {
+      const { data, error } = await supabase!.auth.mfa.listFactors();
+      if (error) throw error;
+      return data.totp[0] ?? null;
+    },
   });
 }
 

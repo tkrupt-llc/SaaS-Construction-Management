@@ -23,6 +23,12 @@ def other(service):
     return _make_tenant(service, "n")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def viewer_role(service, org):
+    """A read-only custom role the member tests move people in and out of."""
+    create_role(service, org.org_id, "viewer", ["members.view"])
+
+
 def roles_by_key(tenant) -> dict:
     return {r["key"]: r for r in api.get("/roles", headers=headers(tenant.client)).json()}
 
@@ -57,7 +63,7 @@ def test_admin_creates_edits_and_deletes_a_role(org):
 
 def test_role_validation(org):
     h = headers(org.client)
-    assert api.post("/roles", headers=h, json={"name": "Viewer"}).status_code == 409  # name taken
+    assert api.post("/roles", headers=h, json={"name": "Project Manager"}).status_code == 409  # name taken
     assert api.post("/roles", headers=h, json={"name": "X", "permissions": ["nope.nothing"]}).status_code == 422
     assert api.post("/roles", headers=h, json={"name": "  "}).status_code == 422
 
@@ -167,10 +173,10 @@ def test_deleting_a_role_removes_only_inactive_memberships(service, org):
 # --- Isolation ---------------------------------------------------------------
 
 def test_cannot_manage_another_organizations_roles_or_members(service, org, other):
-    their_role = roles_by_key(other)["viewer"]
+    their_role = roles_by_key(other)["project_manager"]
     h = headers(org.client)
     assert api.patch(f"/roles/{their_role['id']}", headers=h, json={"name": "Taken over"}).status_code == 404
     assert api.delete(f"/roles/{their_role['id']}", headers=h).status_code == 404
-    assert api.patch(f"/organizations/members/{other.user_id}", headers=h, json={"role": "viewer"}).status_code == 404
+    assert api.patch(f"/organizations/members/{other.user_id}", headers=h, json={"role": "project_manager"}).status_code == 404
     assert api.delete(f"/organizations/members/{other.user_id}", headers=h).status_code == 404
-    assert roles_by_key(other)["viewer"]["name"] == "Viewer"
+    assert roles_by_key(other)["project_manager"]["name"] == "Project Manager"
