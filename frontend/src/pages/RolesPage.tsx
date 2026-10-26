@@ -157,7 +157,6 @@ function RoleEditor({ organizationId, token, role, catalog, myPermissions, onDon
 }
 
 function PermissionMatrix({ roles, catalog, loading }: { roles: Role[]; catalog: Permission[]; loading: boolean }) {
-  const groups = useMemo(() => groupByModule(catalog), [catalog]);
   return (
     <Card title="Permission matrix" description="What each role can do." flush>
       {loading && <div className="inline-loading padded"><Spinner />Loading…</div>}
@@ -169,21 +168,18 @@ function PermissionMatrix({ roles, catalog, loading }: { roles: Role[]; catalog:
               <tr><th>Permission</th>{roles.map((role) => <th key={role.id} className="check-cell">{role.name}</th>)}</tr>
             </thead>
             <tbody>
-              {groups.map(([module, permissions]) => [
-                <tr key={module} className="matrix-group"><td colSpan={roles.length + 1}>{module}</td></tr>,
-                ...permissions.map((permission) => (
-                  <tr key={permission.key}>
-                    <td><span className="cell-title">{permission.label}</span><span className="cell-meta">{permission.description}</span></td>
-                    {roles.map((role) => (
-                      <td key={role.id} className="check-cell">
-                        {role.permissions.includes(permission.key)
-                          ? <span className="check-yes" aria-label="Allowed"><Icon name="check" size={14} /></span>
-                          : <span className="check-no" aria-label="Not allowed"><Icon name="minus" size={14} /></span>}
-                      </td>
-                    ))}
-                  </tr>
-                )),
-              ])}
+              {catalog.map((permission) => (
+                <tr key={permission.key}>
+                  <td><span className="cell-title">{permission.label}</span><span className="cell-meta">{permission.description}</span></td>
+                  {roles.map((role) => (
+                    <td key={role.id} className="check-cell">
+                      {role.permissions.includes(permission.key)
+                        ? <span className="check-yes" aria-label="Allowed"><Icon name="check" size={14} /></span>
+                        : <span className="check-no" aria-label="Not allowed"><Icon name="minus" size={14} /></span>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

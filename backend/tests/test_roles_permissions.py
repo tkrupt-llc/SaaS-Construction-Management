@@ -66,6 +66,8 @@ def catalog(service) -> set[str]:
 
 @pytest.fixture(scope="module")
 def viewer(service, org):
+    """A read-only custom role: no longer a starter role, so the tests create it."""
+    create_role(service, org.org_id, "viewer", ["members.view"])
     return add_member(service, org.org_id, "viewer")
 
 
@@ -80,11 +82,10 @@ def coordinator(service, org):
 
 def test_new_organization_gets_default_roles(org, catalog):
     roles = {r["key"]: r for r in api.get("/roles", headers=headers(org.client)).json()}
-    assert {"admin", "project_manager", "viewer"} <= set(roles)
+    assert set(roles) == {"admin", "project_manager"}
     assert roles["admin"]["is_system"] is True
     assert set(roles["admin"]["permissions"]) == catalog
     assert roles["project_manager"]["permissions"] == ["members.view"]
-    assert roles["viewer"]["permissions"] == ["members.view"]
 
 
 def test_me_reports_effective_permissions(org, viewer, catalog):
@@ -112,7 +113,7 @@ def test_viewer_is_denied_management_actions(viewer):
     assert api.post("/invitations", headers=h, json={"email": "x@example.com"}).status_code == 403
 
 
-def test_custom_role_grants_exactly_its_permissions(coordinator):
+def test_custom_role_grants_exactly_its_permissions(coordinator, viewer):
     h = headers(coordinator.client)
     assert api.get("/invitations", headers=h).status_code == 200
     invited = api.post("/invitations", headers=h, json={"email": f"v-{uuid.uuid4().hex[:8]}@example.com", "role": "viewer"})
