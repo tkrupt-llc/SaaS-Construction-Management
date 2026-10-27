@@ -98,8 +98,10 @@ def test_route_admits_exactly_its_permission(method, path, permission, catalog, 
 
 @pytest.mark.parametrize("method,path", MEMBER_ROUTES, ids=[f"{m} {p}" for m, p in MEMBER_ROUTES])
 def test_member_route_admits_a_member_without_permissions(method, path, members):
+    # Not refused for lack of a permission; writes may still fail on their
+    # (deliberately empty) input.
     response = call(method, path, members["none"])
-    assert response.status_code == 200, response.text
+    assert response.status_code not in (401, 403) and response.status_code < 500, response.text
 
 
 # Database functions that check a permission, and how to call each as `actor`.
@@ -121,8 +123,6 @@ FUNCTION_CALLS = {
                                      "p_role": "project_manager", "p_actor": c["actor"]},
     "fn_deactivate_member": lambda c: {"p_organization_id": c["org"], "p_user_id": str(uuid.uuid4()),
                                        "p_actor": c["actor"]},
-    "fn_set_security_policy": lambda c: {"p_organization_id": c["org"], "p_require_mfa": False,
-                                         "p_session_max_hours": None, "p_actor": c["actor"], "p_actor_aal": None},
     "fn_member_mfa_status": lambda c: {"p_organization_id": c["org"], "p_actor": c["actor"]},
     "fn_assert_can_reset_mfa": lambda c: {"p_organization_id": c["org"], "p_user_id": str(uuid.uuid4()),
                                           "p_actor": c["actor"]},

@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type Organization } from "../lib/api";
 import { MONTHS, currencyOptions, normalizeSlugInput, timezoneOptions } from "../lib/format";
 import { Card, Field, PageHeader, SelectField, Spinner } from "../components/ui";
+import { SettingsForm } from "../components/SettingsForm";
+import { SECURITY_MODULES } from "./SecurityPage";
 
 export function OrganizationPage({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   return (
@@ -10,6 +12,9 @@ export function OrganizationPage({ organization, token, canEdit }: { organizatio
       <PageHeader title="Organization settings" description="Company details and regional defaults." />
       <div className="stack-lg">
         <ProfileCard organization={organization} token={token} canEdit={canEdit} />
+        {/* Every registered module except those on the Security page; each module's
+            settings appear here as it is built, with no new screen code. */}
+        <SettingsForm organizationId={organization.id} token={token} excludeModules={SECURITY_MODULES} />
       </div>
     </>
   );

@@ -8,40 +8,23 @@ from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
 from ..permissions import require_member, require_permission
-from ..schemas.security import SecurityPolicyUpdate
+from .settings import effective_settings
 
 router = APIRouter(prefix="/organizations", tags=["security"])
-
-
-def _policy(ctx: Context) -> dict:
-    rows = (get_service_client().table("organization_settings").select("require_mfa,session_max_hours")
-            .eq("organization_id", ctx.organization_id).execute().data)
-    policy = rows[0] if rows else {"require_mfa": False, "session_max_hours": None}
-    expires_at = None
-    if policy["session_max_hours"] and ctx.session and ctx.session.signed_in_at:
-        expires_at = (ctx.session.signed_in_at + timedelta(hours=policy["session_max_hours"])).isoformat()
-    return {**policy, "session_expires_at": expires_at,
-            "mfa_verified": bool(ctx.session and ctx.session.aal == "aal2")}
 
 
 @router.get("/security")
 def get_security_policy(ctx: Context = Depends(require_member)):
     """The organization's sign-in policy and when the caller's own session ends under it.
-    Every member sees it: the client signs out at session_expires_at."""
-    return _policy(ctx)
-
-
-@router.put("/security")
-def set_security_policy(body: SecurityPolicyUpdate, ctx: Context = Depends(require_permission("security.manage"))):
-    try:
-        get_service_client().rpc("fn_set_security_policy", {
-            "p_organization_id": ctx.organization_id, "p_require_mfa": body.require_mfa,
-            "p_session_max_hours": body.session_max_hours, "p_actor": ctx.user_id,
-            "p_actor_aal": ctx.session.aal if ctx.session else None,
-        }).execute()
-    except APIError as exc:
-        raise db_error(exc) from exc
-    return _policy(ctx)
+    Every member sees it: the client signs out at session_expires_at. The policy is
+    changed through the settings registry (PUT /settings/security.*)."""
+    settings = effective_settings(ctx.organization_id)
+    hours = settings["security.session_max_hours"]["value"]
+    expires_at = None
+    if hours and ctx.session and ctx.session.signed_in_at:
+        expires_at = (ctx.session.signed_in_at + timedelta(hours=hours)).isoformat()
+    return {"require_mfa": bool(settings["security.require_mfa"]["value"]), "session_max_hours": hours,
+            "session_expires_at": expires_at, "mfa_verified": bool(ctx.session and ctx.session.aal == "aal2")}
 
 
 @router.get("/security/members")

@@ -1,120 +1,39 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, authHeaders, getApiError, type MemberMfa, type Organization, type SecurityPolicy } from "../lib/api";
+import { api, authHeaders, getApiError, type MemberMfa, type Organization } from "../lib/api";
 import { useMemberMfa, useSecurityPolicy } from "../lib/queries";
-import { Avatar, Card, Notice, PageHeader, SelectField, Spinner, StatusChip } from "../components/ui";
+import { Avatar, PageHeader, StatusChip } from "../components/ui";
 import { DataGrid, type GridColumn } from "../components/DataGrid";
+import { SettingsForm, type SettingAdjust } from "../components/SettingsForm";
 
-const SESSION_OPTIONS: { hours: number | null; label: string }[] = [
-  { hours: null, label: "No limit" },
-  { hours: 8, label: "8 hours" },
-  { hours: 12, label: "12 hours" },
-  { hours: 24, label: "1 day" },
-  { hours: 72, label: "3 days" },
-  { hours: 168, label: "7 days" },
-  { hours: 336, label: "14 days" },
-  { hours: 720, label: "30 days" },
-];
+/** Registry modules shown on this page; other modules appear under Organization settings. */
+export const SECURITY_MODULES = ["Security", "Vendor links"];
 
-/** Organization-wide sign-in settings. Shown only to roles with security.manage;
- *  each person's own two-factor setup is on the My account page. */
+/** Organization-wide sign-in settings, generated from the settings registry
+ *  (modules Security and Vendor links), and members' two-factor status. Shown
+ *  only to roles with security.manage; each person's own two-factor setup is on
+ *  the My account page. */
 export function SecurityPage({ organization, token, userId, onOpenAccount }: {
   organization: Organization; token: string; userId: string; onOpenAccount: () => void;
 }) {
-  const policyQuery = useSecurityPolicy(token, organization.id);
-  if (policyQuery.isLoading) return <div className="inline-loading"><Spinner />Loading…</div>;
-  if (policyQuery.isError) return <Notice>{getApiError(policyQuery.error)}</Notice>;
-  const policy = policyQuery.data!;
+  const policy = useSecurityPolicy(token, organization.id).data;
+  // Turning MFA on requires the administrator's own sign-in to have used it.
+  const adjust: SettingAdjust = (setting, draft) => {
+    if (setting.key !== "security.require_mfa" || setting.value === true || policy?.mfa_verified !== false) return undefined;
+    return {
+      disabled: draft !== true,
+      note: <>First turn on two-factor authentication for your own account and verify it, in{" "}
+        <button type="button" className="link-btn" onClick={onOpenAccount}>My account</button>.</>,
+    };
+  };
   return (
     <>
       <PageHeader title="Security" description="Sign-in policy for everyone in your organization." />
       <div className="stack-lg">
-        <PolicyCard organizationId={organization.id} token={token} policy={policy} onOpenAccount={onOpenAccount} />
+        <SettingsForm organizationId={organization.id} token={token} modules={SECURITY_MODULES} adjust={adjust} />
         <MembersCard organizationId={organization.id} token={token} userId={userId} />
       </div>
     </>
-  );
-}
-
-function PolicyCard({ organizationId, token, policy, onOpenAccount }: {
-  organizationId: string; token: string; policy: SecurityPolicy; onOpenAccount: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const [requireMfa, setRequireMfa] = useState(policy.require_mfa);
-  const [hours, setHours] = useState(policy.session_max_hours);
-  const [saved, setSaved] = useState(false);
-  useEffect(() => {
-    setRequireMfa(policy.require_mfa);
-    setHours(policy.session_max_hours);
-  }, [policy.require_mfa, policy.session_max_hours]);
-
-  const mutation = useMutation({
-    mutationFn: async () => (await api.put<SecurityPolicy>("/organizations/security",
-      { require_mfa: requireMfa, session_max_hours: hours }, { headers: authHeaders(token) })).data,
-    onSuccess: (data) => {
-      queryClient.setQueryData(["security", organizationId], data);
-      queryClient.invalidateQueries({ queryKey: ["organization"] });
-      setSaved(true);
-    },
-  });
-
-  const dirty = requireMfa !== policy.require_mfa || hours !== policy.session_max_hours;
-  // Turning MFA on requires the administrator's own sign-in to have used it.
-  const cannotRequire = !policy.require_mfa && !policy.mfa_verified;
-  const options = SESSION_OPTIONS.some((option) => option.hours === policy.session_max_hours)
-    ? SESSION_OPTIONS
-    : [...SESSION_OPTIONS, { hours: policy.session_max_hours, label: `${policy.session_max_hours} hours` }];
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    setSaved(false);
-    mutation.mutate();
-  }
-
-  return (
-    <form onSubmit={submit}>
-      <Card title="Sign-in policy" description="Applies to every member of this organization."
-        footer={(
-          <>
-            <div className="card-footer-status">
-              {mutation.isError && <span className="text-danger">{getApiError(mutation.error)}</span>}
-              {saved && !dirty && <span className="text-success">Changes saved.</span>}
-            </div>
-            {dirty && (
-              <button type="button" className="btn btn-ghost" disabled={mutation.isPending}
-                onClick={() => { setRequireMfa(policy.require_mfa); setHours(policy.session_max_hours); }}>Discard</button>
-            )}
-            <button type="submit" className="btn btn-primary" disabled={!dirty || mutation.isPending}>
-              {mutation.isPending ? <><Spinner />Saving…</> : "Save changes"}
-            </button>
-          </>
-        )}>
-        <fieldset className="stack" disabled={mutation.isPending}>
-          <label className={`perm-item${cannotRequire ? " disabled" : ""}`}>
-            <input type="checkbox" checked={requireMfa} disabled={cannotRequire}
-              onChange={(e) => { setRequireMfa(e.target.checked); setSaved(false); }} />
-            <span className="perm-text">
-              <span className="perm-label">Require two-factor authentication</span>
-              <span className="perm-description">
-                {cannotRequire
-                  ? <>First turn on two-factor authentication for your own account and verify it, in{" "}
-                      <button type="button" className="link-btn" onClick={onOpenAccount}>My account</button>.</>
-                  : "Members must enter a code from an authenticator app to use this organization. Anyone without one is asked to set it up at their next sign-in."}
-              </span>
-            </span>
-          </label>
-          <div className="form-grid">
-            <SelectField label="Session length" value={hours === null ? "" : String(hours)}
-              onChange={(e) => { setHours(e.target.value === "" ? null : Number(e.target.value)); setSaved(false); }}
-              hint="How long a sign-in lasts before members must sign in again.">
-              {options.map((option) => (
-                <option key={option.label} value={option.hours === null ? "" : String(option.hours)}>{option.label}</option>
-              ))}
-            </SelectField>
-          </div>
-        </fieldset>
-      </Card>
-    </form>
   );
 }
 

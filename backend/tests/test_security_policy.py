@@ -47,8 +47,12 @@ def detail_code(response) -> str | None:
 
 
 def set_policy(client, require_mfa: bool, session_max_hours: int | None = None):
-    return api.put("/organizations/security", headers=headers(client),
-                   json={"require_mfa": require_mfa, "session_max_hours": session_max_hours})
+    """Set the sign-in policy through the settings registry; returns the first failure, else the last response."""
+    h = headers(client)
+    response = api.put("/settings/security.session_max_hours", headers=h, json={"value": session_max_hours})
+    if response.status_code != 200:
+        return response
+    return api.put("/settings/security.require_mfa", headers=h, json={"value": require_mfa})
 
 
 @pytest.fixture(scope="module")
@@ -91,10 +95,13 @@ def test_required_mfa_blocks_api_and_direct_reads_until_set_up(service, org, oth
     enroll_mfa(org.client)
     response = set_policy(org.client, True)
     assert response.status_code == 200, response.text
-    assert response.json()["require_mfa"] is True and response.json()["mfa_verified"] is True
-    history = (service.table("organization_settings_history").select("new_values")
-               .eq("organization_id", org.org_id).order("changed_at", desc=True).limit(1).execute().data)
-    assert history[0]["new_values"]["require_mfa"] is True
+    assert response.json()["value"] is True and response.json()["source"] == "organization"
+    policy = api.get("/organizations/security", headers=headers(org.client)).json()
+    assert policy["require_mfa"] is True and policy["mfa_verified"] is True
+    history = (service.table("setting_value_history").select("new_value,changed_by")
+               .eq("organization_id", org.org_id).eq("setting_key", "security.require_mfa")
+               .order("changed_at", desc=True).limit(1).execute().data)
+    assert history[0] == {"new_value": True, "changed_by": org.user_id}
 
     # The member signed in with a password only: refused by the backend...
     blocked = api.get("/me", headers=headers(member.client))
