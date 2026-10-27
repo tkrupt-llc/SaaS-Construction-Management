@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
   type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
-  type SecurityPolicy,
+  type SecurityPolicy, type SettingView,
 } from "./api";
 import { supabase } from "./supabase";
 
@@ -45,6 +45,17 @@ export function useSecurityPolicy(token: string, organizationId: string) {
   return useQuery({
     queryKey: ["security", organizationId],
     queryFn: async () => (await api.get<SecurityPolicy>("/organizations/security", { headers: authHeaders(token) })).data,
+  });
+}
+
+/** The settings registry with effective values at the organization level, or a
+ *  project's or contract's when its id is given. */
+export function useSettings(token: string, organizationId: string, scope: { projectId?: string; contractId?: string } = {}) {
+  return useQuery({
+    queryKey: ["settings", organizationId, scope.projectId ?? null, scope.contractId ?? null],
+    queryFn: async () => (await api.get<SettingView[]>("/settings", {
+      headers: authHeaders(token), params: { project_id: scope.projectId, contract_id: scope.contractId },
+    })).data,
   });
 }
 

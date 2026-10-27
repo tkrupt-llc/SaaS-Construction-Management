@@ -31,12 +31,19 @@ const PAGES: Record<Section, { label: string; icon: IconName }> = {
   account: { label: "My account", icon: "users" },
 };
 
-// Sections in the sidebar navigation, and the permission each needs to appear.
-// "account" is not listed: it opens from your name at the bottom of the sidebar.
-const NAV: { id: Section; permission?: string }[] = [
-  { id: "overview" }, { id: "organization" }, { id: "team" },
-  { id: "roles", permission: "roles.manage" }, { id: "security", permission: "security.manage" },
+// Sidebar groups, and the permission each section needs to appear. Settings
+// holds all configuration; each entry shows only to roles that can change it,
+// and the group disappears when none does. "account" is not listed: it opens
+// from your name at the bottom of the sidebar.
+type NavGroup = "Workspace" | "Settings";
+const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
+  { id: "overview", group: "Workspace" },
+  { id: "team", group: "Workspace" },
+  { id: "organization", group: "Settings", permission: "organization.manage" },
+  { id: "roles", group: "Settings", permission: "roles.manage" },
+  { id: "security", group: "Settings", permission: "security.manage" },
 ];
+const GROUP_OF = Object.fromEntries(NAV.map((item) => [item.id, item.group])) as Record<Section, NavGroup>;
 
 // The money chain: each stage fills in as its phase of the plan is built.
 const STAGES: { label: string; phase: string; hint: string }[] = [
@@ -98,16 +105,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
       <aside className="sidebar">
         <OrganizationSwitcher organization={organization} token={token} />
         <nav className="nav" aria-label="Main">
-          <div className="nav-group">
-            <span className="nav-group-label">Workspace</span>
-            {visible.map((id) => (
-              <button key={id} type="button" className={`nav-item${current === id ? " active" : ""}`}
-                aria-current={current === id ? "page" : undefined} onClick={() => go(id)}>
-                <Icon name={PAGES[id].icon} />
-                <span className="nav-item-label">{PAGES[id].label}</span>
-              </button>
-            ))}
-          </div>
+          <NavSection label="Workspace" ids={visible.filter((id) => GROUP_OF[id] === "Workspace")} current={current} go={go} />
           <div className="nav-group nav-stages">
             <span className="nav-group-label">Money chain</span>
             {STAGES.map((stage, index) => (
@@ -118,6 +116,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
               </button>
             ))}
           </div>
+          <NavSection label="Settings" ids={visible.filter((id) => GROUP_OF[id] === "Settings")} current={current} go={go} />
         </nav>
         <div className="sidebar-footer">
           <button type="button" className={`sidebar-account${current === "account" ? " active" : ""}`}
@@ -140,7 +139,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
           <nav className="breadcrumb" aria-label="Breadcrumb">
             <button type="button" className="breadcrumb-link" onClick={() => go("overview")}>{organization.name}</button>
             <span aria-hidden="true">/</span>
-            <span>{current === "account" ? "Account" : "Workspace"}</span>
+            <span>{current === "account" ? "Account" : GROUP_OF[current]}</span>
             <span aria-hidden="true">/</span>
             <span className="breadcrumb-current" aria-current="page">{PAGES[current].label}</span>
           </nav>
@@ -151,7 +150,8 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
           </button>
         </header>
         <main className="page" key={organization.id}>
-          {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")} canManage={can("organization.manage")} onNavigate={go} />}
+          {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")}
+            available={visible} onNavigate={go} />}
           {current === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
           {current === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
@@ -168,6 +168,24 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
   );
 }
 
+function NavSection({ label, ids, current, go }: {
+  label: string; ids: Section[]; current: Section; go: (section: Section) => void;
+}) {
+  if (!ids.length) return null;
+  return (
+    <div className="nav-group">
+      <span className="nav-group-label">{label}</span>
+      {ids.map((id) => (
+        <button key={id} type="button" className={`nav-item${current === id ? " active" : ""}`}
+          aria-current={current === id ? "page" : undefined} onClick={() => go(id)}>
+          <Icon name={PAGES[id].icon} />
+          <span className="nav-item-label">{PAGES[id].label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The command bar's contents: pages, then the records the user may see. */
 function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, go }: {
   open: boolean; onOpenChange: (open: boolean) => void; organization: Organization; token: string;
@@ -179,7 +197,8 @@ function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, 
 
   const items = useMemo<CommandItem[]>(() => [
     ...pages.map((id) => ({
-      id: `page-${id}`, group: "Pages", label: PAGES[id].label, icon: <Icon name={PAGES[id].icon} size={14} />,
+      id: `page-${id}`, group: id === "account" ? "Pages" : GROUP_OF[id] === "Settings" ? "Settings" : "Pages", label: PAGES[id].label,
+      keywords: GROUP_OF[id] === "Settings" ? ["settings", "configuration"] : undefined, icon: <Icon name={PAGES[id].icon} size={14} />,
       run: () => go(id),
     })),
     ...(can("members.invite") ? [{

@@ -114,6 +114,30 @@ export type SecurityPolicy = {
   mfa_verified: boolean;
 };
 
+export type SettingLevel = "organization" | "project" | "contract";
+
+/** A registered setting with its effective value at the requested level. */
+export type SettingView = {
+  key: string;
+  module: string;
+  label: string;
+  description: string;
+  value_type: "boolean" | "integer" | "number" | "text" | "choice";
+  default_value: unknown;
+  nullable: boolean;
+  min_value: number | null;
+  max_value: number | null;
+  choices: { value: unknown; label: string }[] | null;
+  allowed_levels: SettingLevel[];
+  edit_permission: string;
+  /** The level these values were read at. */
+  level: SettingLevel;
+  value: unknown;
+  /** Where the effective value comes from. */
+  source: "platform" | "plan" | SettingLevel;
+  can_edit: boolean;
+};
+
 export type MemberMfa = {
   user_id: string;
   email: string;

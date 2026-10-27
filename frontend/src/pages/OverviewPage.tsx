@@ -4,8 +4,10 @@ import { useMembers, usePendingInvitations } from "../lib/queries";
 import { Card, Icon, PageHeader, type IconName } from "../components/ui";
 import type { Section } from "./Workspace";
 
-export function OverviewPage({ organization, token, canInvite, canManage, onNavigate }: {
-  organization: Organization; token: string; canInvite: boolean; canManage: boolean; onNavigate: (section: Section) => void;
+export function OverviewPage({ organization, token, canInvite, available, onNavigate }: {
+  organization: Organization; token: string; canInvite: boolean;
+  /** Sections this user can open; links to others are hidden. */
+  available: Section[]; onNavigate: (section: Section) => void;
 }) {
   const members = useMembers(token, organization.id);
   const invitations = usePendingInvitations(token, organization.id, canInvite);
@@ -50,14 +52,18 @@ export function OverviewPage({ organization, token, canInvite, canManage, onNavi
                   <span className="checklist-title">{step.title}</span>
                   <span className="checklist-description">{step.description}</span>
                 </div>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate(step.section)}>{step.action}</button>
+                {available.includes(step.section) && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate(step.section)}>{step.action}</button>
+                )}
               </li>
             ))}
           </ul>
         </Card>
 
         <Card title="Organization details"
-          actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate("organization")}>{canManage ? "Edit" : "View"}</button>}>
+          actions={available.includes("organization") && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onNavigate("organization")}>Edit</button>
+          )}>
           <dl className="details">
             <Detail label="Display name" value={organization.name} />
             <Detail label="Legal name" value={organization.legal_name} />

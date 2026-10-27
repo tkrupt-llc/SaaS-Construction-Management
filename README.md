@@ -35,6 +35,17 @@ applied file's checksum changes. New `SECURITY DEFINER` functions need
 `SET search_path = public, pg_temp` and `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated`,
 or the Supabase security linter flags them.
 
+### Settings
+
+Every configurable rule is a row in `setting_definitions` (the registry): key,
+module, type, default, validation, the levels it may be set at (organization,
+project, contract) and the permission that edits it. A module adds its rules
+with an `INSERT INTO setting_definitions` in its migration. Nothing else is needed:
+the settings screens are generated from the registry, and code reads the effective
+value with `fn_setting(organization_id, key, project_id, contract_id)`, which
+applies the layers (contract, project, organization, plan, platform default;
+the most specific wins). Do not add per-module settings tables or columns.
+
 New Supabase project: enable the `pg_cron` extension first, then run the runner
 against it. It refuses to run on a non-empty, untracked database; for a database
 already built from these files, run `--baseline` once.
