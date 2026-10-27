@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { isAxiosError } from "axios";
 import {
   api, authHeaders, getApiError, getApiErrorCode, SESSION_EXPIRED_EVENT, type Organization,
 } from "../lib/api";
-import { useMyOrganizations, useSecurityPolicy } from "../lib/queries";
+import { useMembers, useMyOrganizations, useRoles, useSecurityPolicy } from "../lib/queries";
 import { Avatar, Icon, type IconName } from "../components/ui";
+import { CommandBar, type CommandItem } from "../components/CommandBar";
 import { ErrorScreen, LoadingScreen, OrganizationPicker } from "./StatusScreens";
 import { MfaRequiredScreen } from "./MfaSetup";
 import { OverviewPage } from "./OverviewPage";
@@ -18,13 +19,16 @@ import { TeamPage } from "./TeamPage";
 
 export type Section = "overview" | "organization" | "team" | "roles" | "security" | "account";
 
-const PAGES: Record<Section, { label: string; icon: IconName; title: string; description: string }> = {
-  overview: { label: "Overview", icon: "home", title: "Overview", description: "A summary of your organization workspace." },
-  organization: { label: "Organization", icon: "building", title: "Organization settings", description: "Company details and regional defaults." },
-  team: { label: "Team", icon: "users", title: "Team", description: "Manage members and invitations." },
-  roles: { label: "Roles", icon: "shield", title: "Roles & permissions", description: "Who can do what in your organization." },
-  security: { label: "Security", icon: "lock", title: "Security", description: "Sign-in policy for everyone in your organization." },
-  account: { label: "My account", icon: "users", title: "My account", description: "Your profile and two-factor authentication." },
+/** A request to open a record on arrival, e.g. a member picked in the command bar. */
+export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string };
+
+const PAGES: Record<Section, { label: string; icon: IconName }> = {
+  overview: { label: "Overview", icon: "home" },
+  organization: { label: "Organization", icon: "building" },
+  team: { label: "Team", icon: "users" },
+  roles: { label: "Roles", icon: "shield" },
+  security: { label: "Security", icon: "lock" },
+  account: { label: "My account", icon: "users" },
 };
 
 // Sections in the sidebar navigation, and the permission each needs to appear.
@@ -34,14 +38,36 @@ const NAV: { id: Section; permission?: string }[] = [
   { id: "roles", permission: "roles.manage" }, { id: "security", permission: "security.manage" },
 ];
 
+// The money chain: each stage fills in as its phase of the plan is built.
+const STAGES: { label: string; phase: string; hint: string }[] = [
+  { label: "Plan", phase: "6–7", hint: "Feasibility, estimates and budgets" },
+  { label: "Procure", phase: "8", hint: "Vendors, bid packages, awards and contracts" },
+  { label: "Build", phase: "9", hint: "Progress, inspection and certification" },
+  { label: "Pay", phase: "9", hint: "Payment applications, invoices and payments" },
+  { label: "Close", phase: "10", hint: "Closeout, final audit and lessons learned" },
+];
+
 export function Workspace({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const token = session.access_token;
   const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>("overview");
+  const [intent, setIntent] = useState<Intent | null>(null);
+  const [searching, setSearching] = useState(false);
   const organizationQuery = useQuery({
     queryKey: ["organization", session.user.id],
     queryFn: async () => (await api.get<Organization>("/organizations/me", { headers: authHeaders(token) })).data,
   });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearching((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   if (organizationQuery.isLoading) return <LoadingScreen label="Opening your workspace…" />;
   if (organizationQuery.isError) {
@@ -64,7 +90,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
   const visible = NAV.filter((item) => !item.permission || can(item.permission)).map((item) => item.id);
   // If access changes (e.g. your role was edited), fall back to the overview.
   const current: Section = section === "account" || visible.includes(section) ? section : "overview";
-  const page = PAGES[current];
+  const go = (next: Section, nextIntent: Intent | null = null) => { setSection(next); setIntent(nextIntent); };
 
   return (
     <div className="app">
@@ -72,17 +98,30 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
       <aside className="sidebar">
         <OrganizationSwitcher organization={organization} token={token} />
         <nav className="nav" aria-label="Main">
-          {visible.map((id) => (
-            <button key={id} type="button" className={`nav-item${current === id ? " active" : ""}`}
-              aria-current={current === id ? "page" : undefined} onClick={() => setSection(id)}>
-              <Icon name={PAGES[id].icon} />
-              {PAGES[id].label}
-            </button>
-          ))}
+          <div className="nav-group">
+            <span className="nav-group-label">Workspace</span>
+            {visible.map((id) => (
+              <button key={id} type="button" className={`nav-item${current === id ? " active" : ""}`}
+                aria-current={current === id ? "page" : undefined} onClick={() => go(id)}>
+                <Icon name={PAGES[id].icon} />
+                <span className="nav-item-label">{PAGES[id].label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="nav-group nav-stages">
+            <span className="nav-group-label">Money chain</span>
+            {STAGES.map((stage, index) => (
+              <button key={stage.label} type="button" className="nav-item" disabled title={stage.hint}>
+                <span className="nav-stage-number" aria-hidden="true">{index + 1}</span>
+                <span className="nav-item-label">{stage.label}</span>
+                <span className="nav-stage-phase">Phase {stage.phase}</span>
+              </button>
+            ))}
+          </div>
         </nav>
         <div className="sidebar-footer">
           <button type="button" className={`sidebar-account${current === "account" ? " active" : ""}`}
-            aria-current={current === "account" ? "page" : undefined} onClick={() => setSection("account")}
+            aria-current={current === "account" ? "page" : undefined} onClick={() => go("account")}
             title="My account">
             <Avatar name={session.user.email ?? "?"} size="sm" />
             <span className="sidebar-user">
@@ -96,22 +135,69 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
         </div>
       </aside>
 
-      <main className="main">
-        <div className="page" key={organization.id}>
-          <header className="page-header">
-            <h1>{page.title}</h1>
-            <p>{page.description}</p>
-          </header>
-          {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")} canManage={can("organization.manage")} onNavigate={setSection} />}
+      <div className="main">
+        <header className="topbar">
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            <button type="button" className="breadcrumb-link" onClick={() => go("overview")}>{organization.name}</button>
+            <span aria-hidden="true">/</span>
+            <span>{current === "account" ? "Account" : "Workspace"}</span>
+            <span aria-hidden="true">/</span>
+            <span className="breadcrumb-current" aria-current="page">{PAGES[current].label}</span>
+          </nav>
+          <button type="button" className="search-trigger" onClick={() => setSearching(true)}>
+            <Icon name="search" size={15} />
+            <span className="search-trigger-text">Search or jump to…</span>
+            <kbd className="kbd">Ctrl K</kbd>
+          </button>
+        </header>
+        <main className="page" key={organization.id}>
+          {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")} canManage={can("organization.manage")} onNavigate={go} />}
           {current === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
-          {current === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")} />}
-          {current === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")} />}
-          {current === "security" && <SecurityPage organization={organization} token={token} userId={session.user.id} onOpenAccount={() => setSection("account")} />}
+          {current === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")}
+            intent={intent} onIntentHandled={() => setIntent(null)} />}
+          {current === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")}
+            intent={intent} onIntentHandled={() => setIntent(null)} />}
+          {current === "security" && <SecurityPage organization={organization} token={token} userId={session.user.id} onOpenAccount={() => go("account")} />}
           {current === "account" && <AccountPage organization={organization} token={token} userId={session.user.id} email={session.user.email ?? ""} />}
-        </div>
-      </main>
+        </main>
+      </div>
+
+      <WorkspaceSearch open={searching} onOpenChange={setSearching} organization={organization} token={token}
+        pages={[...visible, "account"]} can={can} go={go} />
     </div>
   );
+}
+
+/** The command bar's contents: pages, then the records the user may see. */
+function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, go }: {
+  open: boolean; onOpenChange: (open: boolean) => void; organization: Organization; token: string;
+  pages: Section[]; can: (permission: string) => boolean; go: (section: Section, intent?: Intent | null) => void;
+}) {
+  // Loaded only while the command bar is open, and only what the user may see.
+  const members = useMembers(token, organization.id, open && can("members.view")).data;
+  const roles = useRoles(token, organization.id, open && can("roles.manage")).data;
+
+  const items = useMemo<CommandItem[]>(() => [
+    ...pages.map((id) => ({
+      id: `page-${id}`, group: "Pages", label: PAGES[id].label, icon: <Icon name={PAGES[id].icon} size={14} />,
+      run: () => go(id),
+    })),
+    ...(can("members.invite") ? [{
+      id: "action-invite", group: "Actions", label: "Invite a member", icon: <Icon name="plus" size={14} />,
+      run: () => go("team", { kind: "invite" }),
+    }] : []),
+    ...(members ?? []).map((member) => ({
+      id: `member-${member.user_id}`, group: "Members", label: member.full_name || member.email, meta: member.role_name,
+      keywords: [member.email], icon: <Avatar name={member.full_name || member.email} size="sm" />,
+      run: () => go("team", { kind: "member", id: member.user_id }),
+    })),
+    ...(roles ?? []).map((role) => ({
+      id: `role-${role.id}`, group: "Roles", label: role.name, meta: `${role.member_count} members`,
+      icon: <Icon name="shield" size={14} />, run: () => go("roles", { kind: "role", id: role.id }),
+    })),
+  ], [pages, members, roles, can, go]);
+
+  return <CommandBar open={open} onOpenChange={onOpenChange} items={items} />;
 }
 
 /** Signs out when this sign-in reaches the organization's session length. The

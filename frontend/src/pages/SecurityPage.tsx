@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, authHeaders, getApiError, type Organization, type SecurityPolicy } from "../lib/api";
+import { api, authHeaders, getApiError, type MemberMfa, type Organization, type SecurityPolicy } from "../lib/api";
 import { useMemberMfa, useSecurityPolicy } from "../lib/queries";
-import { Avatar, Badge, Card, EmptyState, Notice, SelectField, Spinner } from "../components/ui";
+import { Avatar, Card, Notice, PageHeader, SelectField, Spinner, StatusChip } from "../components/ui";
+import { DataGrid, type GridColumn } from "../components/DataGrid";
 
 const SESSION_OPTIONS: { hours: number | null; label: string }[] = [
   { hours: null, label: "No limit" },
@@ -25,10 +26,13 @@ export function SecurityPage({ organization, token, userId, onOpenAccount }: {
   if (policyQuery.isError) return <Notice>{getApiError(policyQuery.error)}</Notice>;
   const policy = policyQuery.data!;
   return (
-    <div className="stack-lg">
-      <PolicyCard organizationId={organization.id} token={token} policy={policy} onOpenAccount={onOpenAccount} />
-      <MembersCard organizationId={organization.id} token={token} userId={userId} />
-    </div>
+    <>
+      <PageHeader title="Security" description="Sign-in policy for everyone in your organization." />
+      <div className="stack-lg">
+        <PolicyCard organizationId={organization.id} token={token} policy={policy} onOpenAccount={onOpenAccount} />
+        <MembersCard organizationId={organization.id} token={token} userId={userId} />
+      </div>
+    </>
   );
 }
 
@@ -127,56 +131,49 @@ function MembersCard({ organizationId, token, userId }: { organizationId: string
       queryClient.invalidateQueries({ queryKey: ["member-mfa", organizationId] });
     },
   });
-  const enabled = query.data?.filter((member) => member.mfa_enabled).length ?? 0;
+  const members = query.data ?? [];
+  const enabled = members.filter((member) => member.mfa_enabled).length;
+
+  const columns = useMemo<GridColumn<MemberMfa>[]>(() => [
+    {
+      id: "name", header: "Name", value: (m) => m.full_name || m.email,
+      cell: (m) => (
+        <div className="person">
+          <Avatar name={m.full_name || m.email} size="sm" />
+          <div className="person-text">
+            <span className="cell-title">{m.full_name || m.email}{m.user_id === userId && <span className="you">You</span>}</span>
+            <span className="cell-meta">{m.email}</span>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "mfa", header: "Two-factor", value: (m) => (m.mfa_enabled ? "On" : "Off"),
+      cell: (m) => (m.mfa_enabled ? <StatusChip tone="green">On</StatusChip> : <StatusChip tone="amber">Off</StatusChip>),
+    },
+    {
+      id: "actions", header: "", align: "right", width: "180px",
+      cell: (m) => {
+        if (!m.mfa_enabled || m.user_id === userId) return null;
+        const busy = reset.isPending && reset.variables === m.user_id;
+        return confirmReset === m.user_id
+          ? <span className="confirm-pair">
+              <button type="button" className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => reset.mutate(m.user_id)}>
+                {busy ? "Resetting…" : "Confirm"}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmReset(null)}>Cancel</button>
+            </span>
+          : <button type="button" className="btn btn-danger-ghost btn-sm" disabled={reset.isPending} onClick={() => setConfirmReset(m.user_id)}>Reset</button>;
+      },
+    },
+  ], [userId, confirmReset, reset]);
 
   return (
-    <Card title={<>Members{query.isSuccess && <span className="count">{enabled} of {query.data.length} protected</span>}</>}
-      description="Reset two-factor authentication for a member who lost access to their authenticator app." flush>
-      {reset.isError && <div className="padded"><Notice>{getApiError(reset.error)}</Notice></div>}
-      {query.isLoading && <div className="inline-loading padded"><Spinner />Loading members…</div>}
-      {query.isError && <div className="padded"><Notice>{getApiError(query.error)}</Notice></div>}
-      {query.isSuccess && query.data.length === 0 && <EmptyState title="No active members" />}
-      {query.isSuccess && query.data.length > 0 && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr><th>Name</th><th>Two-factor</th><th className="col-action"><span className="sr-only">Actions</span></th></tr>
-            </thead>
-            <tbody>
-              {query.data.map((member) => {
-                const busy = reset.isPending && reset.variables === member.user_id;
-                return (
-                  <tr key={member.user_id}>
-                    <td>
-                      <div className="person">
-                        <Avatar name={member.full_name || member.email} size="sm" />
-                        <div className="person-text">
-                          <span className="cell-title">
-                            {member.full_name || member.email}
-                            {member.user_id === userId && <span className="you">You</span>}
-                          </span>
-                          <span className="cell-meta">{member.email}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td>{member.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>}</td>
-                    <td className="col-action">
-                      {member.mfa_enabled && member.user_id !== userId && (confirmReset === member.user_id
-                        ? <span className="confirm-pair">
-                            <button type="button" className="btn btn-danger-ghost btn-sm" disabled={busy}
-                              onClick={() => reset.mutate(member.user_id)}>{busy ? "Resetting…" : "Confirm"}</button>
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmReset(null)}>Cancel</button>
-                          </span>
-                        : <button type="button" className="btn btn-danger-ghost btn-sm" disabled={busy}
-                            onClick={() => setConfirmReset(member.user_id)}>Reset</button>)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
+    <DataGrid title={<>Members{query.isSuccess && <span className="count">{enabled} of {members.length} protected</span>}</>}
+      description="Reset two-factor authentication for a member who lost access to their authenticator app."
+      data={members} columns={columns} getRowId={(m) => m.user_id} searchText={(m) => `${m.full_name} ${m.email}`}
+      searchPlaceholder="Search name or email" itemLabel="members" exportName="member-two-factor"
+      loading={query.isLoading} error={query.isError ? getApiError(query.error) : reset.isError ? getApiError(reset.error) : undefined}
+      emptyTitle="No active members" initialSort={{ id: "name" }} />
   );
 }

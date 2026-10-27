@@ -9,9 +9,10 @@ import { supabase } from "./supabase";
 // Organization-scoped data is keyed by organization id, so switching the
 // active organization never shows another organization's cached rows.
 
-export function useMembers(token: string, organizationId: string) {
+export function useMembers(token: string, organizationId: string, enabled = true) {
   return useQuery({
     queryKey: ["members", organizationId],
+    enabled,
     queryFn: async () => (await api.get<OrganizationMember[]>("/organizations/members", { headers: authHeaders(token) })).data,
   });
 }
@@ -24,9 +25,10 @@ export function usePendingInvitations(token: string, organizationId: string, ena
   });
 }
 
-export function useRoles(token: string, organizationId: string) {
+export function useRoles(token: string, organizationId: string, enabled = true) {
   return useQuery({
     queryKey: ["roles", organizationId],
+    enabled,
     queryFn: async () => (await api.get<Role[]>("/roles", { headers: authHeaders(token) })).data,
   });
 }
