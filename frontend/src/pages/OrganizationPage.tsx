@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type Organization } from "../lib/api";
 import { MONTHS, currencyOptions, normalizeSlugInput, timezoneOptions } from "../lib/format";
-import { Card, Field, SelectField, Spinner } from "../components/ui";
+import { Card, Field, PageHeader, SelectField, Spinner } from "../components/ui";
 
 export function OrganizationPage({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   return (
-    <div className="stack-lg">
-      <ProfileCard organization={organization} token={token} canEdit={canEdit} />
-    </div>
+    <>
+      <PageHeader title="Organization settings" description="Company details and regional defaults." />
+      <div className="stack-lg">
+        <ProfileCard organization={organization} token={token} canEdit={canEdit} />
+      </div>
+    </>
   );
 }
 

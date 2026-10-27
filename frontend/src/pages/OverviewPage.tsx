@@ -1,7 +1,7 @@
 import type { Organization } from "../lib/api";
 import { MONTHS } from "../lib/format";
 import { useMembers, usePendingInvitations } from "../lib/queries";
-import { Card, Icon, OrbitArt, type IconName } from "../components/ui";
+import { Card, Icon, PageHeader, type IconName } from "../components/ui";
 import type { Section } from "./Workspace";
 
 export function OverviewPage({ organization, token, canInvite, canManage, onNavigate }: {
@@ -29,29 +29,11 @@ export function OverviewPage({ organization, token, canInvite, canManage, onNavi
     },
   ];
   const completed = steps.filter((step) => step.done).length;
-  const next = steps.find((step) => !step.done);
 
   return (
+    <>
+    <PageHeader title="Overview" description="A summary of your organization workspace." />
     <div className="stack-lg">
-      <section className="hero">
-        <div className="hero-text">
-          <h2>Welcome to {organization.name}</h2>
-          <p>
-            {next
-              ? "Finish setting up so your team can start issuing bid packages and tracking vendor contracts together."
-              : "Your workspace is set up. Invite more of your team whenever you’re ready."}
-          </p>
-          <button type="button" className="btn btn-inverse" onClick={() => onNavigate(next?.section ?? "team")}>
-            {next ? next.action : "Go to team"}<Icon name="arrowRight" />
-          </button>
-        </div>
-        <OrbitArt chips={[
-          { label: "Bid packages", icon: "layers" },
-          { label: "Vendors", icon: "users" },
-          { label: "Contracts", icon: "file" },
-        ]} />
-      </section>
-
       <div className="stats">
         <Stat icon="users" label="Members" value={memberCount ?? "—"} />
         {canInvite && <Stat icon="mail" label="Pending invitations" value={pendingCount ?? "—"} />}
@@ -88,6 +70,7 @@ export function OverviewPage({ organization, token, canInvite, canManage, onNavi
         </Card>
       </div>
     </div>
+    </>
   );
 }
 

@@ -1,63 +1,74 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type Organization, type Permission, type Role } from "../lib/api";
 import { usePermissionCatalog, useRoles } from "../lib/queries";
-import { Badge, Card, EmptyState, Field, Icon, Notice, Spinner } from "../components/ui";
+import { Badge, Card, EmptyState, Field, Icon, Notice, PageHeader, Spinner } from "../components/ui";
+import { DataGrid, type GridColumn } from "../components/DataGrid";
+import { SidePanel } from "../components/SidePanel";
+import type { Intent } from "./Workspace";
 
-type Editing = { mode: "new" } | { mode: "edit"; role: Role } | null;
+type Panel = { kind: "new" } | { kind: "role"; id: string } | null;
 
-export function RolesPage({ organization, token, canManage }: { organization: Organization; token: string; canManage: boolean }) {
+export function RolesPage({ organization, token, canManage, intent, onIntentHandled }: {
+  organization: Organization; token: string; canManage: boolean; intent: Intent | null; onIntentHandled: () => void;
+}) {
   const rolesQuery = useRoles(token, organization.id);
   const catalogQuery = usePermissionCatalog(token);
-  const [editing, setEditing] = useState<Editing>(null);
+  const [panel, setPanel] = useState<Panel>(null);
   const roles = rolesQuery.data ?? [];
   const catalog = catalogQuery.data ?? [];
 
+  // Opened from the command bar.
+  useEffect(() => {
+    if (!intent) return;
+    if (intent.kind === "role") setPanel({ kind: "role", id: intent.id });
+    onIntentHandled();
+  }, [intent, onIntentHandled]);
+
+  const role = panel?.kind === "role" ? roles.find((r) => r.id === panel.id) ?? null : null;
+
+  const columns = useMemo<GridColumn<Role>[]>(() => [
+    {
+      id: "name", header: "Role", value: (r) => r.name,
+      cell: (r) => (
+        <div className="person-text">
+          <span className="cell-title">
+            <button type="button" className="row-link" onClick={() => setPanel({ kind: "role", id: r.id })}>{r.name}</button>
+            {r.is_system && <Badge tone="primary">Built in</Badge>}
+          </span>
+          {r.description && <span className="cell-meta">{r.description}</span>}
+        </div>
+      ),
+    },
+    { id: "members", header: "Members", value: (r) => r.member_count, align: "right" },
+    {
+      id: "permissions", header: "Permissions", value: (r) => r.permissions.length, align: "right",
+      exportValue: (r) => r.permissions.join(" "),
+      cell: (r) => <span className="cell-meta">{r.permissions.length} of {catalog.length || "—"}</span>,
+    },
+  ], [catalog.length]);
+
   return (
-    <div className="stack-lg">
-      {editing && (
-        <RoleEditor key={editing.mode === "edit" ? editing.role.id : "new"} organizationId={organization.id} token={token}
-          role={editing.mode === "edit" ? editing.role : null} catalog={catalog}
-          myPermissions={organization.membership.permissions} onDone={() => setEditing(null)} />
-      )}
-
-      <Card title={<>Roles{rolesQuery.isSuccess && <span className="count">{roles.length}</span>}</>}
-        description="Each member has one role. A role grants a set of permissions."
-        actions={canManage && !editing && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing({ mode: "new" })}>
-            <Icon name="plus" size={14} />New role
+    <>
+      <PageHeader title="Roles & permissions" description="Each member has one role. A role grants a set of permissions."
+        actions={canManage && (
+          <button type="button" className="btn btn-primary" onClick={() => setPanel({ kind: "new" })}>
+            <Icon name="plus" size={16} />New role
           </button>
-        )} flush>
-        {rolesQuery.isLoading && <div className="inline-loading padded"><Spinner />Loading roles…</div>}
-        {rolesQuery.isError && <div className="padded"><Notice>{getApiError(rolesQuery.error)}</Notice></div>}
-        {rolesQuery.isSuccess && (
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th>Role</th><th className="col-num">Members</th><th className="col-num">Permissions</th><th className="col-action"><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>
-                {roles.map((role) => (
-                  <tr key={role.id}>
-                    <td>
-                      <span className="cell-title">{role.name}{role.is_system && <Badge tone="primary">Built in</Badge>}</span>
-                      {role.description && <span className="cell-meta">{role.description}</span>}
-                    </td>
-                    <td className="col-num cell-meta">{role.member_count}</td>
-                    <td className="col-num cell-meta">{role.permissions.length} of {catalog.length || "—"}</td>
-                    <td className="col-action">
-                      {canManage && !role.is_system && (
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing({ mode: "edit", role })}>Edit</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+        )} />
+      <div className="stack-lg">
+        <DataGrid title="Roles" data={roles} columns={columns} getRowId={(r) => r.id}
+          searchText={(r) => `${r.name} ${r.description ?? ""}`} searchPlaceholder="Search roles" itemLabel="roles"
+          exportName="roles" loading={rolesQuery.isLoading} error={rolesQuery.isError ? getApiError(rolesQuery.error) : undefined}
+          emptyTitle="No roles yet" selectedId={role?.id ?? null} />
+        <PermissionMatrix roles={roles} catalog={catalog} loading={rolesQuery.isLoading || catalogQuery.isLoading} />
+      </div>
 
-      <PermissionMatrix roles={roles} catalog={catalog} loading={rolesQuery.isLoading || catalogQuery.isLoading} />
-    </div>
+      <RolePanel key={panel?.kind === "role" ? panel.id : panel?.kind ?? "closed"} open={panel?.kind === "new" || !!role}
+        role={role} organizationId={organization.id} token={token} catalog={catalog}
+        myPermissions={organization.membership.permissions} editable={canManage && !role?.is_system}
+        onClose={() => setPanel(null)} />
+    </>
   );
 }
 
@@ -67,8 +78,11 @@ function groupByModule(catalog: Permission[]): [string, Permission[]][] {
   return [...groups.entries()];
 }
 
-function RoleEditor({ organizationId, token, role, catalog, myPermissions, onDone }: {
-  organizationId: string; token: string; role: Role | null; catalog: Permission[]; myPermissions: string[]; onDone: () => void;
+/** Create or edit a role; the built-in Admin role (or any role, without
+ *  roles.manage) opens read-only. */
+function RolePanel({ open, role, organizationId, token, catalog, myPermissions, editable, onClose }: {
+  open: boolean; role: Role | null; organizationId: string; token: string; catalog: Permission[];
+  myPermissions: string[]; editable: boolean; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(role?.name ?? "");
@@ -88,11 +102,11 @@ function RoleEditor({ organizationId, token, role, catalog, myPermissions, onDon
         ? (await api.patch<Role>(`/roles/${role.id}`, body, { headers: authHeaders(token) })).data
         : (await api.post<Role>("/roles", body, { headers: authHeaders(token) })).data;
     },
-    onSuccess: () => { refresh(); onDone(); },
+    onSuccess: () => { refresh(); onClose(); },
   });
   const remove = useMutation({
     mutationFn: async () => { await api.delete(`/roles/${role!.id}`, { headers: authHeaders(token) }); },
-    onSuccess: () => { refresh(); onDone(); },
+    onSuccess: () => { refresh(); onClose(); },
   });
 
   const toggle = (key: string) => {
@@ -102,39 +116,45 @@ function RoleEditor({ organizationId, token, role, catalog, myPermissions, onDon
   };
   const busy = save.isPending || remove.isPending;
   const error = save.error ?? remove.error;
+  const title = role ? role.name : "New role";
 
   return (
-    <form onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
-      <Card title={role ? `Edit ${role.name}` : "New role"}
-        description="You can only grant permissions you hold yourself."
-        footer={
-          <>
-            <div className="card-footer-status">{error && <span className="text-danger">{getApiError(error)}</span>}</div>
-            {role && (confirmDelete
-              ? <button type="button" className="btn btn-danger-ghost" onClick={() => remove.mutate()} disabled={busy}>
-                  {remove.isPending ? "Deleting…" : "Confirm delete"}
-                </button>
-              : <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)} disabled={busy}
-                  title={role.member_count ? "Move its members to another role first" : undefined}>
-                  Delete role
-                </button>)}
-            <button type="button" className="btn btn-ghost" onClick={onDone} disabled={busy}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-              {save.isPending ? <><Spinner />Saving…</> : role ? "Save role" : "Create role"}
-            </button>
-          </>
-        }>
-        <fieldset className="stack" disabled={busy}>
-          <div className="form-grid">
-            <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Cost Controller" maxLength={80} required />
-            <Field label="Description" value={description} onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this role is for" maxLength={300} />
-          </div>
+    <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={title}
+      description={editable ? "You can only grant permissions you hold yourself." : role?.description ?? undefined}
+      footer={editable && (
+        <>
+          {role && (confirmDelete
+            ? <button type="button" className="btn btn-danger-ghost" onClick={() => remove.mutate()} disabled={busy}>
+                {remove.isPending ? "Deleting…" : "Confirm delete"}
+              </button>
+            : <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)} disabled={busy}
+                title={role.member_count ? "Move its members to another role first" : undefined}>
+                Delete role
+              </button>)}
+          <span className="grid-spacer" />
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" form="role-form" className="btn btn-primary" disabled={busy || !name.trim()}>
+            {save.isPending ? <><Spinner />Saving…</> : role ? "Save role" : "Create role"}
+          </button>
+        </>
+      )}>
+      <form id="role-form" onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+        <fieldset className="stack" disabled={busy || !editable}>
+          {editable && (
+            <>
+              <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Cost Controller" maxLength={80} required autoFocus={!role} />
+              <Field label="Description" value={description} onChange={(e) => setDescription(e.target.value)}
+                placeholder="What this role is for" maxLength={300} />
+            </>
+          )}
+          {role && !editable && (
+            <p className="form-note">{role.is_system ? "The built-in Admin role always holds every permission." : `${role.member_count} members have this role.`}</p>
+          )}
           {groups.map(([module, permissions]) => (
             <div className="perm-group" key={module}>
               <span className="perm-group-title">{module}</span>
               {permissions.map((permission) => {
-                const allowed = myPermissions.includes(permission.key);
+                const allowed = editable && myPermissions.includes(permission.key);
                 return (
                   <label className={`perm-item${allowed ? "" : " disabled"}`} key={permission.key}>
                     <input type="checkbox" checked={selected.has(permission.key)} disabled={!allowed}
@@ -142,7 +162,7 @@ function RoleEditor({ organizationId, token, role, catalog, myPermissions, onDon
                     <span className="perm-text">
                       <span className="perm-label">{permission.label}</span>
                       <span className="perm-description">
-                        {allowed ? permission.description : "You don’t hold this permission, so you can’t grant it."}
+                        {editable && !allowed ? "You don’t hold this permission, so you can’t grant it." : permission.description}
                       </span>
                     </span>
                   </label>
@@ -150,9 +170,10 @@ function RoleEditor({ organizationId, token, role, catalog, myPermissions, onDon
               })}
             </div>
           ))}
+          {error && <Notice>{getApiError(error)}</Notice>}
         </fieldset>
-      </Card>
-    </form>
+      </form>
+    </SidePanel>
   );
 }
 
@@ -165,12 +186,12 @@ function PermissionMatrix({ roles, catalog, loading }: { roles: Role[]; catalog:
         <div className="table-wrap">
           <table className="table matrix">
             <thead>
-              <tr><th>Permission</th>{roles.map((role) => <th key={role.id} className="check-cell">{role.name}</th>)}</tr>
+              <tr><th className="grid-sticky">Permission</th>{roles.map((role) => <th key={role.id} className="check-cell">{role.name}</th>)}</tr>
             </thead>
             <tbody>
               {catalog.map((permission) => (
                 <tr key={permission.key}>
-                  <td><span className="cell-title">{permission.label}</span><span className="cell-meta">{permission.description}</span></td>
+                  <td className="grid-sticky"><span className="cell-title">{permission.label}</span><span className="cell-meta">{permission.description}</span></td>
                   {roles.map((role) => (
                     <td key={role.id} className="check-cell">
                       {role.permissions.includes(permission.key)

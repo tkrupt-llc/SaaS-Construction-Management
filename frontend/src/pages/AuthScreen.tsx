@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { api, authHeaders, getApiError } from "../lib/api";
 import { supabase } from "../lib/supabase";
 import { browserTimezone, normalizeSlugInput, slugify, timezoneOptions } from "../lib/format";
-import { BrandMark, Field, Icon, Notice, OrbitArt, SelectField, Spinner, type IconName } from "../components/ui";
+import { BrandMark, Field, Icon, Notice, SelectField, Spinner, type IconName } from "../components/ui";
 
 const SHOWCASE_POINTS: { icon: IconName; text: string }[] = [
   { icon: "layers", text: "Issue bid packages and addenda to every trade" },
@@ -23,11 +23,6 @@ function Showcase() {
             <li key={point.text}><span className="showcase-point-icon"><Icon name={point.icon} size={14} /></span>{point.text}</li>
           ))}
         </ul>
-        <OrbitArt chips={[
-          { label: "12 vendors invited", icon: "users" },
-          { label: "CON-0042 issued", icon: "file" },
-          { label: "CO-003 approved", icon: "check" },
-        ]} />
       </div>
       <p className="showcase-foot">Each organization’s data is isolated and visible only to its own team.</p>
     </aside>

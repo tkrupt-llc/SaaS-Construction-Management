@@ -3,7 +3,8 @@ import { initials } from "../lib/format";
 
 export type IconName =
   | "home" | "building" | "users" | "check" | "copy" | "logout"
-  | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield" | "plus" | "minus" | "lock";
+  | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield" | "plus" | "minus" | "lock"
+  | "search" | "x" | "columns" | "download";
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></>,
@@ -23,6 +24,10 @@ const iconPaths: Record<IconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M6 12h12" />,
   lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
+  x: <path d="M6 6l12 12M18 6 6 18" />,
+  columns: <path d="M4 5h16M4 12h16M4 19h16" />,
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
 };
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
@@ -31,22 +36,6 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="icon">
       {iconPaths[name]}
     </svg>
-  );
-}
-
-/** Decorative orbit illustration with floating chips, for dark teal panels. */
-export function OrbitArt({ chips, icon = "building" }: { chips: { label: string; icon: IconName }[]; icon?: IconName }) {
-  return (
-    <div className="orbit-art" aria-hidden="true">
-      <span className="orbit orbit-lg" />
-      <span className="orbit orbit-sm" />
-      <span className="orbit-core"><Icon name={icon} size={24} /></span>
-      {chips.slice(0, 3).map((chip, index) => (
-        <span key={chip.label} className={`orbit-chip orbit-chip-${index + 1}`}>
-          <Icon name={chip.icon} size={13} />{chip.label}
-        </span>
-      ))}
-    </div>
   );
 }
 
@@ -111,6 +100,27 @@ export function Card({ title, description, actions, footer, flush, children }: {
 
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "primary" | "success" }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
+}
+
+/** One colour meaning everywhere: grey draft, blue in review, amber needs action,
+ *  green done, red rejected. */
+export type ChipTone = "grey" | "blue" | "amber" | "green" | "red";
+
+export function StatusChip({ tone, children }: { tone: ChipTone; children: ReactNode }) {
+  return <span className={`chip chip-${tone}`}><span className="chip-dot" aria-hidden="true" />{children}</span>;
+}
+
+/** Title row of a page, with its primary action on the right. */
+export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="page-header">
+      <div>
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </header>
+  );
 }
 
 export function RoleBadge({ role, name }: { role: string; name: string }) {

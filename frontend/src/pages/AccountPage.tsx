@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getApiError, type Organization, type SecurityPolicy } from "../lib/api";
 import { useMyAuthenticator, useSecurityPolicy } from "../lib/queries";
 import { supabase } from "../lib/supabase";
-import { Badge, Card, Notice, Spinner } from "../components/ui";
+import { Badge, Card, Notice, PageHeader, Spinner } from "../components/ui";
 import { MfaForm } from "./MfaSetup";
 
 /** The signed-in user's own settings. Every member can open it. */
@@ -12,6 +12,8 @@ export function AccountPage({ organization, token, userId, email }: {
 }) {
   const policyQuery = useSecurityPolicy(token, organization.id);
   return (
+    <>
+    <PageHeader title="My account" description="Your profile and two-factor authentication." />
     <div className="stack-lg">
       <Card title="Profile">
         <dl className="details">
@@ -23,6 +25,7 @@ export function AccountPage({ organization, token, userId, email }: {
       {policyQuery.isError && <Notice>{getApiError(policyQuery.error)}</Notice>}
       {policyQuery.data && <TwoFactorCard organizationId={organization.id} userId={userId} policy={policyQuery.data} />}
     </div>
+    </>
   );
 }
 
