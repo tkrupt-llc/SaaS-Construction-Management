@@ -46,6 +46,19 @@ value with `fn_setting(organization_id, key, project_id, contract_id)`, which
 applies the layers (contract, project, organization, plan, platform default;
 the most specific wins). Do not add per-module settings tables or columns.
 
+### Approvals
+
+Anything that needs sign-off goes through the approval engine, not its own
+approval table. The processes (go/no-go, award, change order, invoice, retention
+release) are rows in `approval_processes`; each organization has a chain of steps
+per process, optionally overridden per project, edited on the Approval rules
+screen. A step can apply to an amount range (above one amount, up to another), so
+a chain can be bands or cumulative. A module starts a request with `fn_start_approval(organization_id,
+process_key, record_id, project_id, title, amount, actor)` and learns the outcome
+by setting its process's `on_finish` hook to a function that takes the request
+id. Until the modules exist, `python scripts/sample_approval.py --email <you>`
+starts a sample request in the dev database.
+
 New Supabase project: enable the `pg_cron` extension first, then run the runner
 against it. It refuses to run on a non-empty, untracked database; for a database
 already built from these files, run `--baseline` once.

@@ -245,6 +245,15 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/settings"),
         ("PUT", "/settings/{key}"),
         ("DELETE", "/settings/{key}"),
+        # Approvals: who may decide, answer or withdraw is checked in the
+        # database per request (fn_decide_approval and friends).
+        ("GET", "/approvals/rules"),
+        ("GET", "/approvals/inbox"),
+        ("GET", "/approvals/submitted"),
+        ("GET", "/approvals/requests/{run_id}"),
+        ("POST", "/approvals/requests/{run_id}/decision"),
+        ("POST", "/approvals/requests/{run_id}/answer"),
+        ("POST", "/approvals/requests/{run_id}/cancel"),
     }
     needs_permission = {
         ("GET", "/organizations/members"): "members.view",
@@ -259,6 +268,10 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("DELETE", "/organizations/members/{user_id}"): "members.manage",
         ("GET", "/organizations/security/members"): "security.manage",
         ("DELETE", "/organizations/members/{user_id}/mfa"): "security.manage",
+        ("PUT", "/approvals/rules/{process_key}"): "approvals.manage",
+        ("POST", "/approvals/rules/presets/{preset}"): "approvals.manage",
+        ("DELETE", "/approvals/rules/{process_key}"): "approvals.manage",
+        ("GET", "/approvals/requests"): "approvals.manage",
     }
     catalog = {row["key"] for row in service.table("permissions").select("key").execute().data}
     assert set(needs_permission.values()) <= catalog, "a route requires a permission missing from the catalog"

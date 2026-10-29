@@ -161,3 +161,79 @@ export type Permission = {
   label: string;
   description: string;
 };
+
+export type ApprovalAction = "partial_approved" | "amount_adjusted" | "revision_requested" | "clarification_requested" | "on_hold";
+export type ApprovalDecision = "approved" | "rejected" | "hold_released" | ApprovalAction;
+
+export type ApprovalStepRule = {
+  position: number;
+  name: string;
+  approver_role: string | null;
+  approver_user_id: string | null;
+  /** The step is needed only when the amount is above applies_above and at most
+   *  applies_up_to; null = no limit on that side. */
+  applies_above: number | null;
+  applies_up_to: number | null;
+  allowed_actions: ApprovalAction[];
+  approver_label: string;
+  /** A named approver who is no longer an active member. */
+  approver_inactive: boolean;
+};
+
+/** An approval process with the chain that applies to it. */
+export type ApprovalProcessRules = {
+  key: string;
+  label: string;
+  description: string;
+  has_amount: boolean;
+  /** The optional actions this process's steps may allow. */
+  actions: ApprovalAction[];
+  source: "organization" | "project";
+  updated_at: string | null;
+  updated_by: string | null;
+  steps: ApprovalStepRule[];
+  can_edit: boolean;
+};
+
+export type ApprovalStatus = "pending" | "on_hold" | "approved" | "rejected" | "revision_requested" | "cancelled";
+
+export type ApprovalRequestRow = {
+  id: string;
+  process_key: string;
+  process_label: string;
+  subject_id: string;
+  project_id: string | null;
+  title: string;
+  requested_amount: number | null;
+  current_amount: number | null;
+  status: ApprovalStatus;
+  current_position: number | null;
+  awaiting_clarification: boolean;
+  submitted_by: string;
+  submitted_by_name: string;
+  submitted_at: string;
+  finished_at: string | null;
+  current_step: string | null;
+  current_approver: string | null;
+};
+
+export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current_approver"> & {
+  has_amount: boolean;
+  steps: {
+    position: number; name: string; approver_label: string; allowed_actions: ApprovalAction[];
+    status: "waiting" | "current" | "approved"; approved_amount: number | null;
+    decided_by_name: string | null; decided_at: string | null;
+  }[];
+  history: {
+    id: string; position: number | null; action: string; amount: number | null; notes: string | null;
+    actor_name: string | null; created_at: string;
+  }[];
+  can_decide: boolean;
+  allowed_actions: ApprovalAction[];
+  /** The most an adjusted approval may set, for the caller's decision; null when they cannot decide. */
+  max_amount: number | null;
+  /** Why the caller cannot approve right now (rejecting, sending back and holding still work); null = they can. */
+  approve_blocked: string | null;
+  can_answer: boolean;
+  can_cancel: boolean;
+};

@@ -5,6 +5,7 @@ import { MONTHS, currencyOptions, normalizeSlugInput, timezoneOptions } from "..
 import { Card, Field, PageHeader, SelectField, Spinner } from "../components/ui";
 import { SettingsForm } from "../components/SettingsForm";
 import { SECURITY_MODULES } from "./SecurityPage";
+import { APPROVAL_MODULES } from "./ApprovalRulesPage";
 
 export function OrganizationPage({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   return (
@@ -14,7 +15,7 @@ export function OrganizationPage({ organization, token, canEdit }: { organizatio
         <ProfileCard organization={organization} token={token} canEdit={canEdit} />
         {/* Every registered module except those on the Security page; each module's
             settings appear here as it is built, with no new screen code. */}
-        <SettingsForm organizationId={organization.id} token={token} excludeModules={SECURITY_MODULES} />
+        <SettingsForm organizationId={organization.id} token={token} excludeModules={[...SECURITY_MODULES, ...APPROVAL_MODULES]} />
       </div>
     </>
   );
