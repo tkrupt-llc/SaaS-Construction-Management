@@ -103,21 +103,6 @@ def save_rules(process_key: str, body: ApprovalChainSave, ctx: Context = Depends
     return next(p for p in list_rules(body.project_id, ctx) if p["key"] == process_key)
 
 
-@router.post("/rules/presets/{preset}")
-def apply_preset(preset: Literal["admin_only"], ctx: Context = Depends(require_permission("approvals.manage"))):
-    """Replace every process's organization chain with a preset. admin_only: one
-    step, any admin approves, at every amount, with all the process's actions.
-    Project overrides are kept. (Phase 5 adds the starter-role preset.)"""
-    processes = get_service_client().table("approval_processes").select("key,actions").execute().data
-    for process in processes:
-        _rpc("fn_save_approval_chain", {
-            "p_organization_id": ctx.organization_id, "p_process_key": process["key"], "p_project_id": None,
-            "p_steps": [{"name": "Admin approval", "approver_role": "admin", "allowed_actions": process["actions"]}],
-            "p_actor": ctx.user_id,
-        })
-    return list_rules(None, ctx)
-
-
 @router.delete("/rules/{process_key}", status_code=204)
 def delete_project_rules(process_key: str, project_id: UUID | None = None,
                          ctx: Context = Depends(require_permission("approvals.manage"))):
@@ -222,7 +207,7 @@ def _request(ctx: Context, run_id: UUID) -> dict:
     # Why the step cannot approve right now, as fn_decide_approval checks it.
     approve_blocked = None
     if can_decide and run["awaiting_clarification"]:
-        approve_blocked = "Waiting for the submitter to answer the question."
+        approve_blocked = "Clarification requested: waiting for the submitter to respond."
     elif can_decide and setting("approvals.one_step_per_person") is True and any(
             s["status"] == "approved" and s["decided_by"] == ctx.user_id for s in steps):
         approve_blocked = "You approved an earlier step, so someone else must approve this one."

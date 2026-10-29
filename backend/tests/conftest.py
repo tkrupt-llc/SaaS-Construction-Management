@@ -2,11 +2,13 @@
 and one project, plus a signed-in client per tenant and a service client."""
 import json
 import os
+import time
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pytest
 from dotenv import load_dotenv
 from supabase import Client, create_client
@@ -70,27 +72,41 @@ def anon() -> Client:
     return create_client(URL, ANON)
 
 
+def _retry_connect(call, attempts: int = 3):
+    """Retry a call whose connection never opened. CI runners occasionally time out
+    on the TLS handshake to Supabase, and one such timeout in a module fixture errors
+    every test in that module. Only connect errors are retried: the request was never
+    sent, so retrying cannot create a row twice."""
+    for attempt in range(attempts):
+        try:
+            return call()
+        except (httpx.ConnectTimeout, httpx.ConnectError):
+            if attempt == attempts - 1:
+                raise
+            time.sleep(2 * (attempt + 1))
+
+
 def _make_tenant(service: Client, label: str) -> Tenant:
     tag = uuid.uuid4().hex[:8]
     # example.test is reserved and rejected by Pydantic's strict EmailStr check.
     email, password = f"{label}-{tag}@example.com", uuid.uuid4().hex + "Aa1!"
 
-    user = service.auth.admin.create_user(
+    user = _retry_connect(lambda: service.auth.admin.create_user(
         {"email": email, "password": password, "email_confirm": True}
-    ).user  # trigger fn_handle_new_auth_user creates public.users
+    )).user  # trigger fn_handle_new_auth_user creates public.users
 
-    org = service.rpc(
+    org = _retry_connect(lambda: service.rpc(
         "fn_create_organization",
         {"p_name": f"Test {label} {tag}", "p_slug": f"test-{label}-{tag}",
          "p_timezone": "UTC", "p_admin_user_id": user.id},
-    ).execute().data[0]
+    ).execute()).data[0]
 
-    project = service.table("projects").insert(
+    project = _retry_connect(lambda: service.table("projects").insert(
         {"organization_id": org["id"], "name": f"{label} project", "created_by": user.id}
-    ).execute().data[0]
+    ).execute()).data[0]
 
     client = create_client(URL, ANON)
-    client.auth.sign_in_with_password({"email": email, "password": password})
+    _retry_connect(lambda: client.auth.sign_in_with_password({"email": email, "password": password}))
     tenant = Tenant(org["id"], user.id, project["id"], client)
     _seed(service, tenant, label)
     return tenant

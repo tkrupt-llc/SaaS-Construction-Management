@@ -269,7 +269,6 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/organizations/security/members"): "security.manage",
         ("DELETE", "/organizations/members/{user_id}/mfa"): "security.manage",
         ("PUT", "/approvals/rules/{process_key}"): "approvals.manage",
-        ("POST", "/approvals/rules/presets/{preset}"): "approvals.manage",
         ("DELETE", "/approvals/rules/{process_key}"): "approvals.manage",
         ("GET", "/approvals/requests"): "approvals.manage",
     }

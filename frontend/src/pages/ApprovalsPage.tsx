@@ -15,14 +15,14 @@ export const ACTION_LABELS: Record<ApprovalAction, string> = {
   partial_approved: "Approve part",
   amount_adjusted: "Adjust amount",
   revision_requested: "Request revision",
-  clarification_requested: "Ask a question",
+  clarification_requested: "Request clarification",
   on_hold: "Put on hold",
 };
 
 const HISTORY_LABELS: Record<string, string> = {
   submitted: "Submitted", auto_approved: "Approved automatically", approved: "Approved",
   partial_approved: "Approved in part", amount_adjusted: "Adjusted the amount and approved", rejected: "Rejected",
-  revision_requested: "Sent back for revision", clarification_requested: "Asked a question",
+  revision_requested: "Sent back for revision", clarification_requested: "Requested clarification",
   clarification_answered: "Answered", on_hold: "Put on hold", hold_released: "Released the hold", cancelled: "Withdrew",
 };
 
@@ -36,7 +36,7 @@ const STATUS: Record<ApprovalStatus, { tone: ChipTone; label: string }> = {
 };
 
 function RequestStatus({ request }: { request: Pick<ApprovalRequestRow, "status" | "awaiting_clarification"> }) {
-  if (request.status === "pending" && request.awaiting_clarification) return <StatusChip tone="amber">Question asked</StatusChip>;
+  if (request.status === "pending" && request.awaiting_clarification) return <StatusChip tone="amber">Clarification requested</StatusChip>;
   const status = STATUS[request.status];
   return <StatusChip tone={status.tone}>{status.label}</StatusChip>;
 }
@@ -110,7 +110,7 @@ export function ApprovalsPage({ organization, token, canManage }: {
 
 const NEEDS_REASON: ApprovalDecision[] = ["rejected", "revision_requested", "clarification_requested"];
 const NEEDS_AMOUNT: ApprovalDecision[] = ["partial_approved", "amount_adjusted"];
-/** Hidden while approving is blocked (an open question, or one approval per person). */
+/** Hidden while approving is blocked (clarification requested, or one approval per person). */
 const APPROVING: ApprovalDecision[] = ["approved", "partial_approved", "amount_adjusted", "clarification_requested"];
 
 function RequestPanel({ id, organization, token, onClose }: {
@@ -197,7 +197,7 @@ function DecisionForm({ request, token, money, onDone }: {
 }) {
   const onHold = request.status === "on_hold";
   const allowed = request.allowed_actions;
-  // On hold, only releasing it or ending/questioning the request is possible.
+  // On hold, only releasing it, ending it or requesting clarification is possible.
   const offered: { value: ApprovalDecision; label: string }[] = onHold
     ? [
         { value: "hold_released", label: "Release the hold" },
@@ -272,7 +272,7 @@ function AnswerForm({ request, token, onDone }: { request: ApprovalRequest; toke
   });
   return (
     <form className="decision-form" onSubmit={(event: FormEvent) => { event.preventDefault(); answer.mutate(); }}>
-      <h3 className="panel-section-title">{question?.actor_name ?? "An approver"} asked</h3>
+      <h3 className="panel-section-title">{question?.actor_name ?? "An approver"} requested clarification</h3>
       {question?.notes && <p className="approval-note">{question.notes}</p>}
       <fieldset className="stack" disabled={answer.isPending}>
         <textarea className="input textarea" rows={3} maxLength={2000} required value={notes} aria-label="Your answer"

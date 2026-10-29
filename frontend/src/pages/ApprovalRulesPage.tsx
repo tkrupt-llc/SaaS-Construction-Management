@@ -53,42 +53,16 @@ function GapNotice({ steps, money }: { steps: AmountRange[]; money: (n: number) 
 export function ApprovalRulesPage({ organization, token, canViewMembers }: {
   organization: Organization; token: string; canViewMembers: boolean;
 }) {
-  const queryClient = useQueryClient();
   const rules = useApprovalRules(token, organization.id);
   const [editing, setEditing] = useState<string | null>(null);
-  const [confirmPreset, setConfirmPreset] = useState(false);
   const process = rules.data?.find((p) => p.key === editing) ?? null;
-  const canEdit = !!rules.data?.some((p) => p.can_edit);
   const money = (amount: number) => formatMoney(amount, organization.currency);
-
-  const adminOnly = useMutation({
-    mutationFn: async () => (await api.post("/approvals/rules/presets/admin_only", {}, { headers: authHeaders(token) })).data,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["approval-rules", organization.id] });
-      setConfirmPreset(false);
-    },
-  });
 
   return (
     <>
       <PageHeader title="Approval rules"
-        description="Who approves each kind of request, in order. Requests already under way keep the steps they started with."
-        actions={canEdit && (confirmPreset
-          ? <>
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirmPreset(false)} disabled={adminOnly.isPending}>Cancel</button>
-              <button type="button" className="btn btn-primary" onClick={() => adminOnly.mutate()} disabled={adminOnly.isPending}>
-                {adminOnly.isPending ? <><Spinner />Applying…</> : "Replace all chains"}
-              </button>
-            </>
-          : <button type="button" className="btn btn-secondary" onClick={() => setConfirmPreset(true)}>Admin approves everything</button>)} />
+        description="Who approves each kind of request, in order. Requests already under way keep the steps they started with." />
       <div className="stack-lg">
-        {confirmPreset && (
-          <Notice tone="info">
-            Every process will have one step: any admin approves, at every amount. This replaces the steps below.
-            With separation of duties on, an admin cannot approve their own requests, so a second admin is needed.
-          </Notice>
-        )}
-        {adminOnly.isError && <Notice>{getApiError(adminOnly.error)}</Notice>}
         {rules.isLoading && <div className="inline-loading"><Spinner />Loading rules…</div>}
         {rules.isError && <Notice>{getApiError(rules.error)}</Notice>}
         {rules.data?.map((p) => (
