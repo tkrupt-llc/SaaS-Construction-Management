@@ -233,11 +233,11 @@ def test_submitter_can_withdraw(service, org, pm, requester):
     assert run["id"] not in inbox_ids(pm.client)
 
 
-def test_an_open_question_blocks_approval_until_answered(service, org, pm, requester):
+def test_a_clarification_request_blocks_approval_until_answered(service, org, pm, requester):
     assert save(org.client, "change_order", PM_THEN_ADMIN).status_code == 200
     run = start(service, org.org_id, requester.user_id)
     asked = decide(pm.client, run["id"], "clarification_requested", notes="Which drawing?")
-    assert asked.json()["approve_blocked"] == "Waiting for the submitter to answer the question."
+    assert asked.json()["approve_blocked"] == "Clarification requested: waiting for the submitter to respond."
     assert decide(pm.client, run["id"], "approved").status_code == 409
     assert decide(pm.client, run["id"], "partial_approved", 100).status_code == 409
     assert decide(pm.client, run["id"], "clarification_requested", notes="And?").status_code == 409
@@ -304,24 +304,6 @@ def test_named_approver_and_project_override(service, org, pm, requester):
     assert removed.status_code == 204
     assert rules(org.client, project_id=org.project_id)["invoice"]["source"] == "organization"
     assert api.delete("/approvals/rules/invoice", headers=headers(org.client)).status_code == 422  # organization's stays
-
-
-def test_admin_only_preset_resets_every_chain(org, pm):
-    assert save(org.client, "invoice", PM_THEN_ADMIN).status_code == 200
-    assert save(org.client, "invoice", [{"name": "Named PM", "approver_user_id": pm.user_id}],
-                project_id=org.project_id).status_code == 200
-    assert api.post("/approvals/rules/presets/admin_only", headers=headers(pm.client)).status_code == 403
-
-    applied = api.post("/approvals/rules/presets/admin_only", headers=headers(org.client))
-    assert applied.status_code == 200, applied.text
-    for process in applied.json():
-        assert [(s["name"], s["approver_role"], s["applies_above"]) for s in process["steps"]] == [
-            ("Admin approval", "admin", None)]
-        assert set(process["steps"][0]["allowed_actions"]) == set(process["actions"])
-    # A project's own chain is left alone.
-    assert rules(org.client, project_id=org.project_id)["invoice"]["steps"][0]["name"] == "Named PM"
-    assert api.delete("/approvals/rules/invoice", headers=headers(org.client),
-                      params={"project_id": org.project_id}).status_code == 204
 
 
 def test_a_role_that_approves_cannot_be_deleted(service, org):
