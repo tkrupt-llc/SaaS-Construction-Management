@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
-  type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
+  type ApprovalProcessRules, type ApprovalRequest, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
   type SecurityPolicy, type SettingView,
 } from "./api";
 import { supabase } from "./supabase";
@@ -83,5 +83,34 @@ export function useMyOrganizations(token: string) {
   return useQuery({
     queryKey: ["my-organizations"],
     queryFn: async () => (await api.get<MyOrganization[]>("/organizations", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useApprovalRules(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["approval-rules", organizationId],
+    queryFn: async () => (await api.get<ApprovalProcessRules[]>("/approvals/rules", { headers: authHeaders(token) })).data,
+  });
+}
+
+/** "inbox": waiting on me; "submitted": mine; "open" / "finished": everyone's (approvals.manage). */
+export function useApprovalRequests(token: string, organizationId: string, list: "inbox" | "submitted" | "open" | "finished",
+  enabled = true) {
+  return useQuery({
+    queryKey: ["approvals", organizationId, list],
+    enabled,
+    queryFn: async () => {
+      const url = list === "inbox" || list === "submitted" ? `/approvals/${list}` : "/approvals/requests";
+      const params = list === "open" || list === "finished" ? { status: list } : undefined;
+      return (await api.get<ApprovalRequestRow[]>(url, { headers: authHeaders(token), params })).data;
+    },
+  });
+}
+
+export function useApprovalRequest(token: string, organizationId: string, id: string | null) {
+  return useQuery({
+    queryKey: ["approval", organizationId, id],
+    enabled: !!id,
+    queryFn: async () => (await api.get<ApprovalRequest>(`/approvals/requests/${id}`, { headers: authHeaders(token) })).data,
   });
 }

@@ -68,8 +68,9 @@ def members(service, org, catalog) -> dict:
 def call(method: str, path: str, member):
     # Unknown ids and empty bodies: a member who passes the permission check gets
     # 404 or 422 from the route itself, so nothing is changed.
-    for name in ("{role_id}", "{user_id}", "{invitation_id}"):
+    for name in ("{role_id}", "{user_id}", "{invitation_id}", "{run_id}"):
         path = path.replace(name, str(uuid.uuid4()))
+    path = path.replace("{process_key}", "no_such_process")
     body = {} if method in ("POST", "PUT", "PATCH") else None
     return api.request(method, path, headers=headers(member.client), json=body)
 
@@ -126,6 +127,10 @@ FUNCTION_CALLS = {
     "fn_member_mfa_status": lambda c: {"p_organization_id": c["org"], "p_actor": c["actor"]},
     "fn_assert_can_reset_mfa": lambda c: {"p_organization_id": c["org"], "p_user_id": str(uuid.uuid4()),
                                           "p_actor": c["actor"]},
+    "fn_save_approval_chain": lambda c: {"p_organization_id": c["org"], "p_process_key": "no_such_process",
+                                         "p_project_id": None, "p_steps": [], "p_actor": c["actor"]},
+    "fn_delete_approval_chain": lambda c: {"p_organization_id": c["org"], "p_process_key": "award",
+                                           "p_project_id": str(uuid.uuid4()), "p_actor": c["actor"]},
 }
 
 

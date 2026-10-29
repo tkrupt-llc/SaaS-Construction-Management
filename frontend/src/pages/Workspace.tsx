@@ -14,33 +14,39 @@ import { OverviewPage } from "./OverviewPage";
 import { OrganizationPage } from "./OrganizationPage";
 import { RolesPage } from "./RolesPage";
 import { AccountPage } from "./AccountPage";
+import { ApprovalRulesPage } from "./ApprovalRulesPage";
+import { ApprovalsPage } from "./ApprovalsPage";
 import { SecurityPage } from "./SecurityPage";
 import { TeamPage } from "./TeamPage";
 
-export type Section = "overview" | "organization" | "team" | "roles" | "security" | "account";
+export type Section = "overview" | "approvals" | "organization" | "team" | "roles" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
 export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string };
 
 const PAGES: Record<Section, { label: string; icon: IconName }> = {
   overview: { label: "Overview", icon: "home" },
+  approvals: { label: "Approvals", icon: "inbox" },
   organization: { label: "Organization", icon: "building" },
   team: { label: "Team", icon: "users" },
   roles: { label: "Roles", icon: "shield" },
+  approval_rules: { label: "Approval rules", icon: "layers" },
   security: { label: "Security", icon: "lock" },
   account: { label: "My account", icon: "users" },
 };
 
 // Sidebar groups, and the permission each section needs to appear. Settings
-// holds all configuration; each entry shows only to roles that can change it,
-// and the group disappears when none does. "account" is not listed: it opens
+// holds all configuration; each entry shows only to roles that can change it
+// (Team: to those who can see the members), and the group disappears when none does. "account" is not listed: it opens
 // from your name at the bottom of the sidebar.
 type NavGroup = "Workspace" | "Settings";
 const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
   { id: "overview", group: "Workspace" },
-  { id: "team", group: "Workspace" },
+  { id: "approvals", group: "Workspace" },
   { id: "organization", group: "Settings", permission: "organization.manage" },
+  { id: "team", group: "Settings", permission: "members.view" },
   { id: "roles", group: "Settings", permission: "roles.manage" },
+  { id: "approval_rules", group: "Settings", permission: "approvals.manage" },
   { id: "security", group: "Settings", permission: "security.manage" },
 ];
 const GROUP_OF = Object.fromEntries(NAV.map((item) => [item.id, item.group])) as Record<Section, NavGroup>;
@@ -157,6 +163,8 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
+          {current === "approvals" && <ApprovalsPage organization={organization} token={token} canManage={can("approvals.manage")} />}
+          {current === "approval_rules" && <ApprovalRulesPage organization={organization} token={token} canViewMembers={can("members.view")} />}
           {current === "security" && <SecurityPage organization={organization} token={token} userId={session.user.id} onOpenAccount={() => go("account")} />}
           {current === "account" && <AccountPage organization={organization} token={token} userId={session.user.id} email={session.user.email ?? ""} />}
         </main>
@@ -201,7 +209,7 @@ function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, 
       keywords: GROUP_OF[id] === "Settings" ? ["settings", "configuration"] : undefined, icon: <Icon name={PAGES[id].icon} size={14} />,
       run: () => go(id),
     })),
-    ...(can("members.invite") ? [{
+    ...(can("members.invite") && pages.includes("team") ? [{
       id: "action-invite", group: "Actions", label: "Invite a member", icon: <Icon name="plus" size={14} />,
       run: () => go("team", { kind: "invite" }),
     }] : []),
