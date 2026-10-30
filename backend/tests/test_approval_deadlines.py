@@ -125,3 +125,52 @@ def test_changing_a_limit_leaves_running_requests_alone(service, org, pm, reques
     assert save(org.client, "change_order", [{**PM_STEP, "due_days": 10, "due_day_type": "calendar"}]).status_code == 200
     after = run_step(service, run["id"], 1)
     assert (after["due_on"], after["due_days"]) == (before["due_on"], 2)
+
+
+def answer(client, run_id, notes="Answer"):
+    return api.post(f"/approvals/requests/{run_id}/answer", headers=headers(client), json={"notes": notes})
+
+
+def test_hold_pauses_and_release_moves_the_due_date(service, org, pm, requester):
+    assert save(org.client, "change_order", [{**PM_STEP, "due_days": 10, "due_day_type": "calendar"}]).status_code == 200
+    run = start(service, org.org_id, requester.user_id)
+    due = date.fromisoformat(run_step(service, run["id"], 1)["due_on"])
+    assert decide(pm.client, run["id"], "on_hold").status_code == 200
+    assert get(pm.client, run["id"])["paused"] is True
+    now = today(service, org)
+    service.table("approval_run_steps").update({"paused_on": (now - timedelta(days=3)).isoformat()}) \
+        .eq("run_id", run["id"]).eq("position", 1).execute()
+    assert decide(pm.client, run["id"], "hold_released").status_code == 200
+    request = get(pm.client, run["id"])
+    assert (request["due_on"], request["paused"]) == ((due + timedelta(days=3)).isoformat(), False)
+
+
+def test_clarification_pauses_until_answered(service, org, pm, requester):
+    assert save(org.client, "change_order", [{**PM_STEP, "due_days": 5, "due_day_type": "business"}]).status_code == 200
+    run = start(service, org.org_id, requester.user_id)
+    due = run_step(service, run["id"], 1)["due_on"]
+    assert decide(pm.client, run["id"], "clarification_requested", notes="Materials included?").status_code == 200
+    assert get(pm.client, run["id"])["paused"] is True
+    now = today(service, org)
+    paused_on = (now - timedelta(days=2)).isoformat()
+    service.table("approval_run_steps").update({"paused_on": paused_on}).eq("run_id", run["id"]).eq("position", 1).execute()
+    assert answer(requester.client, run["id"]).status_code == 200
+    paused = service.rpc("fn_business_days_between", {"p_organization_id": org.org_id, "p_from": paused_on,
+                                                      "p_to": now.isoformat()}).execute().data
+    expected = service.rpc("fn_add_business_days", {"p_organization_id": org.org_id, "p_start": due,
+                                                    "p_days": paused}).execute().data
+    request = get(pm.client, run["id"])
+    assert (request["due_on"], request["paused"]) == (expected, False)
+
+
+def test_next_step_after_a_hold_starts_a_fresh_clock(service, org, pm, requester):
+    assert save(org.client, "change_order", [
+        {**PM_STEP, "due_days": 2, "due_day_type": "calendar"},
+        {**ADMIN_STEP, "due_days": 3, "due_day_type": "calendar"},
+    ]).status_code == 200
+    run = start(service, org.org_id, requester.user_id)
+    assert decide(pm.client, run["id"], "on_hold").status_code == 200
+    assert decide(pm.client, run["id"], "hold_released").status_code == 200
+    assert decide(pm.client, run["id"], "approved").status_code == 200
+    step = run_step(service, run["id"], 2)
+    assert (step["due_on"], step["paused_on"]) == ((today(service, org) + timedelta(days=3)).isoformat(), None)

@@ -46,10 +46,12 @@ def _org_today(organization_id: str) -> date:
 
 
 def _due(step: dict | None, today: date) -> dict:
-    """The current step's due date and how many days it is late (0 when not late)."""
+    """The current step's due date, how many days it is late (0 when not late), and
+    whether its clock is paused."""
     due_on = step["due_on"] if step else None
     return {"due_on": due_on,
-            "overdue_days": max(0, (today - date.fromisoformat(due_on)).days) if due_on else 0}
+            "overdue_days": max(0, (today - date.fromisoformat(due_on)).days) if due_on else 0,
+            "paused": bool(step and step["paused_on"])}
 
 
 def _approver_label(step: dict, roles: dict[str, str], people: dict[str, str]) -> str:
@@ -138,7 +140,7 @@ def _summaries(ctx: Context, runs: list[dict]) -> list[dict]:
     db = get_service_client()
     labels = {p["key"]: p["label"] for p in db.table("approval_processes").select("key,label").execute().data}
     current = {(s["run_id"], s["position"]): s for s in
-               db.table("approval_run_steps").select("run_id,position,name,approver_role,approver_user_id,due_on")
+               db.table("approval_run_steps").select("run_id,position,name,approver_role,approver_user_id,due_on,paused_on")
                .in_("run_id", [r["id"] for r in runs]).eq("status", "current").execute().data}
     roles = _role_names(ctx.organization_id)
     people = _people([r["submitted_by"] for r in runs] + [s["approver_user_id"] for s in current.values()])
@@ -198,7 +200,7 @@ def _request(ctx: Context, run_id: UUID) -> dict:
     run = runs[0]
     steps = (db.table("approval_run_steps")
              .select("position,name,approver_role,approver_user_id,allowed_actions,status,approved_amount,decided_by,decided_at,"
-                     "due_days,due_day_type,due_on")
+                     "due_days,due_day_type,due_on,paused_on")
              .eq("run_id", run["id"]).order("position").execute().data)
     approver_of = [s for s in steps if _is_approver(ctx, s)]
     if run["submitted_by"] != ctx.user_id and not approver_of and not ctx.can("approvals.manage"):
