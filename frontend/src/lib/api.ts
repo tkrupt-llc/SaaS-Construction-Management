@@ -253,3 +253,27 @@ export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current
   can_cancel: boolean;
   can_reassign: boolean;
 };
+
+/** Time away: delegate_user_id approves for user_id from starts_on to ends_on (both included). */
+export type Delegation = {
+  id: string;
+  user_id: string;
+  user_name: string;
+  delegate_user_id: string;
+  delegate_name: string;
+  starts_on: string;
+  ends_on: string;
+  /** Today falls inside the dates. */
+  active: boolean;
+};
+
+export type AppNotification = {
+  id: string;
+  title: string;
+  message: string | null;
+  notification_type: string;
+  reference_type: string | null;
+  reference_id: string | null;
+  is_read: boolean;
+  created_at: string;
+};

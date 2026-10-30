@@ -5,15 +5,16 @@ import { useMyAuthenticator, useSecurityPolicy } from "../lib/queries";
 import { supabase } from "../lib/supabase";
 import { Badge, Card, Notice, PageHeader, Spinner } from "../components/ui";
 import { MfaForm } from "./MfaSetup";
+import { AwaySection } from "../components/AwaySection";
 
 /** The signed-in user's own settings. Every member can open it. */
-export function AccountPage({ organization, token, userId, email }: {
-  organization: Organization; token: string; userId: string; email: string;
+export function AccountPage({ organization, token, userId, email, canViewMembers }: {
+  organization: Organization; token: string; userId: string; email: string; canViewMembers: boolean;
 }) {
   const policyQuery = useSecurityPolicy(token, organization.id);
   return (
     <>
-    <PageHeader title="My account" description="Your profile and two-factor authentication." />
+    <PageHeader title="My account" description="Your profile, two-factor authentication and time away." />
     <div className="stack-lg">
       <Card title="Profile">
         <dl className="details">
@@ -24,6 +25,9 @@ export function AccountPage({ organization, token, userId, email }: {
       {policyQuery.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
       {policyQuery.isError && <Notice>{getApiError(policyQuery.error)}</Notice>}
       {policyQuery.data && <TwoFactorCard organizationId={organization.id} userId={userId} policy={policyQuery.data} />}
+      <Card title="Time away" description="While you are away, the colleague you choose approves requests waiting on you. You keep your own access.">
+        <AwaySection organization={organization} token={token} userId={userId} self canViewMembers={canViewMembers} />
+      </Card>
     </div>
     </>
   );
