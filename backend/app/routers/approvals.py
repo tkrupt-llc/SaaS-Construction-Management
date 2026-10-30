@@ -9,7 +9,7 @@ from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
 from ..permissions import require_member, require_permission
-from ..schemas.approvals import ApprovalChainSave, ApprovalDecisionIn, ApprovalNoteIn
+from ..schemas.approvals import ApprovalChainSave, ApprovalDecisionIn, ApprovalNoteIn, ReassignIn
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -207,12 +207,12 @@ def _request(ctx: Context, run_id: UUID) -> dict:
     if run["submitted_by"] != ctx.user_id and not approver_of and not ctx.can("approvals.manage"):
         raise HTTPException(404, "Record not found")
 
-    decisions = (db.table("approval_decisions").select("id,position,action,amount,notes,actor,on_behalf_of,created_at")
+    decisions = (db.table("approval_decisions").select("id,position,action,amount,notes,actor,on_behalf_of,assigned_to,created_at")
                  .eq("run_id", run["id"]).order("created_at").execute().data)
     roles = _role_names(ctx.organization_id)
     people = _people([run["submitted_by"]] + [s["approver_user_id"] for s in steps]
                      + [s["decided_by"] for s in steps] + [d["actor"] for d in decisions]
-                     + [d["on_behalf_of"] for d in decisions])
+                     + [d["on_behalf_of"] for d in decisions] + [d["assigned_to"] for d in decisions])
     process = (db.table("approval_processes").select("label,has_amount").eq("key", run["process_key"])
                .execute().data[0])
 
@@ -245,7 +245,8 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         "steps": [{**s, "approver_label": _approver_label(s, roles, people),
                    "decided_by_name": people.get(s["decided_by"])} for s in steps],
         "history": [{**d, "actor_name": people.get(d["actor"]) if d["actor"] else None,
-                     "on_behalf_of_name": people.get(d["on_behalf_of"]) if d["on_behalf_of"] else None}
+                     "on_behalf_of_name": people.get(d["on_behalf_of"]) if d["on_behalf_of"] else None,
+                     "assigned_to_name": people.get(d["assigned_to"]) if d["assigned_to"] else None}
                     for d in decisions],
         "can_decide": can_decide,
         "allowed_actions": current["allowed_actions"] if can_decide else [],
@@ -254,6 +255,7 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         **_due(current, _org_today(ctx.organization_id)),
         "can_answer": bool(open_ and own and run["awaiting_clarification"]),
         "can_cancel": bool(open_ and own),
+        "can_reassign": bool(open_ and ctx.can("approvals.manage")),
     }
 
 
@@ -281,6 +283,14 @@ def answer(run_id: UUID, body: ApprovalNoteIn, ctx: Context = Depends(require_me
         "p_organization_id": ctx.organization_id, "p_run_id": str(run_id), "p_notes": body.notes,
         "p_actor": ctx.user_id,
     })
+    return _request(ctx, run_id)
+
+
+@router.post("/requests/{run_id}/reassign")
+def reassign(run_id: UUID, body: ReassignIn, ctx: Context = Depends(require_permission("approvals.manage"))):
+    """Move the current step to another member, for this request only."""
+    _rpc("fn_reassign_approval", {"p_organization_id": ctx.organization_id, "p_run_id": str(run_id),
+                                  "p_to_user": str(body.user_id), "p_reason": body.reason, "p_actor": ctx.user_id})
     return _request(ctx, run_id)
 
 

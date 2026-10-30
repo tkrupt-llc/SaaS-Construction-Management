@@ -275,6 +275,7 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("PUT", "/approvals/rules/{process_key}"): "approvals.manage",
         ("DELETE", "/approvals/rules/{process_key}"): "approvals.manage",
         ("GET", "/approvals/requests"): "approvals.manage",
+        ("POST", "/approvals/requests/{run_id}/reassign"): "approvals.manage",
     }
     catalog = {row["key"] for row in service.table("permissions").select("key").execute().data}
     assert set(needs_permission.values()) <= catalog, "a route requires a permission missing from the catalog"

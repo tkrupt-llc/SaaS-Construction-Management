@@ -58,3 +58,9 @@ class DelegationIn(BaseModel):
     delegate_user_id: UUID
     starts_on: date
     ends_on: date
+
+
+class ReassignIn(BaseModel):
+    """Move a request's current step to another member."""
+    user_id: UUID
+    reason: str = Field(min_length=1, max_length=2000)

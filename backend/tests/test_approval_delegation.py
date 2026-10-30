@@ -151,3 +151,39 @@ def test_only_managers_set_delegations_for_others(service, org, pm, requester, c
     assert made.json()["id"] in {d["id"] for d in listed}
     assert api.get("/approvals/delegations", headers=headers(pm.client)).json() == []
     assert api.delete(f"/approvals/delegations/{made.json()['id']}", headers=headers(pm.client)).status_code == 403
+
+
+def reassign(client, run_id, user_id, reason="PM is on site all week"):
+    return api.post(f"/approvals/requests/{run_id}/reassign", headers=headers(client),
+                    json={"user_id": user_id, "reason": reason})
+
+
+def test_admin_reassigns_a_stuck_request(service, org, pm, requester, colleague):
+    assert save(org.client, "change_order", named_step(pm.user_id, due_days=3, due_day_type="calendar")).status_code == 200
+    run = start(service, org.org_id, requester.user_id)
+    now = today(service, org)
+    service.table("approval_run_steps").update({"due_on": (now - timedelta(days=4)).isoformat()}) \
+        .eq("run_id", run["id"]).execute()
+    moved = reassign(org.client, run["id"], colleague.user_id)
+    assert moved.status_code == 200, moved.text
+    assert run["id"] in inbox_ids(colleague.client) and run["id"] not in inbox_ids(pm.client)
+    request = api.get(f"/approvals/requests/{run['id']}", headers=headers(org.client)).json()
+    assert request["can_reassign"] is True
+    assert request["due_on"] == (now + timedelta(days=3)).isoformat()
+    last = request["history"][-1]
+    assert (last["action"], last["assigned_to_name"], last["notes"]) == (
+        "reassigned", display_name(service, colleague.user_id), "PM is on site all week")
+    assert decide(colleague.client, run["id"], "approved").status_code == 200
+
+
+def test_reassign_is_refused_when_it_should_be(service, org, pm, requester, colleague):
+    assert save(org.client, "change_order", named_step(pm.user_id)).status_code == 200
+    run = start(service, org.org_id, requester.user_id)
+    assert reassign(pm.client, run["id"], colleague.user_id).status_code == 403
+    assert api.get(f"/approvals/requests/{run['id']}", headers=headers(pm.client)).json()["can_reassign"] is False
+    assert reassign(org.client, run["id"], requester.user_id).status_code == 403
+    stranger = _make_tenant(service, "dy")
+    assert reassign(org.client, run["id"], stranger.user_id).status_code == 422
+    assert reassign(org.client, run["id"], colleague.user_id, reason="  ").status_code == 422
+    assert decide(pm.client, run["id"], "approved").status_code == 200
+    assert reassign(org.client, run["id"], colleague.user_id).status_code == 409
