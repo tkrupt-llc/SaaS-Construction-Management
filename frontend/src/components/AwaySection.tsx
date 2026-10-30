@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type Organization } from "../lib/api";
 import { useDelegations, useMembers } from "../lib/queries";
 import { formatDate } from "../lib/format";
-import { Notice, Spinner, StatusChip } from "./ui";
+import { Field, Notice, SelectField, Spinner, StatusChip } from "./ui";
 
 /** Time away for one person: who approves for them, and when. Used on My account
  *  (yourself) and on a member's panel in Team (for those who manage approvals). */
@@ -49,27 +49,19 @@ export function AwaySection({ organization, token, userId, self, canViewMembers 
       ))}
       {canViewMembers ? (
         <form className="stack" onSubmit={(event: FormEvent) => { event.preventDefault(); create.mutate(); }}>
-          <fieldset className="chain-step-fields" disabled={create.isPending}>
-            <label className="field">
-              <span className="field-label">First day away</span>
-              <input className="input" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Last day away</span>
-              <input className="input" type="date" required min={startsOn || undefined} value={endsOn}
-                onChange={(e) => setEndsOn(e.target.value)} />
-            </label>
-            <label className="field">
-              <span className="field-label">Approvals go to</span>
-              <select className="input select" required value={delegate} onChange={(e) => setDelegate(e.target.value)}>
-                <option value="" disabled>Choose a member</option>
-                {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.full_name || m.email}</option>)}
-              </select>
-            </label>
+          <fieldset className="form-grid" disabled={create.isPending}>
+            <Field label="First day away" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
+            <Field label="Last day away" type="date" required min={startsOn || undefined} value={endsOn}
+              onChange={(e) => setEndsOn(e.target.value)} />
+            <SelectField label="Approvals go to" required value={delegate} onChange={(e) => setDelegate(e.target.value)}
+              hint={`They approve for ${self ? "you" : "them"} between these dates.`}>
+              <option value="" disabled>Choose a member</option>
+              {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.full_name || m.email}</option>)}
+            </SelectField>
           </fieldset>
           {create.isError && <Notice>{getApiError(create.error)}</Notice>}
-          <div className="decision-actions">
-            <button type="submit" className="btn btn-secondary" disabled={create.isPending || !startsOn || !endsOn || !delegate}>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={create.isPending || !startsOn || !endsOn || !delegate}>
               {create.isPending ? <><Spinner />Saving…</> : "Set time away"}
             </button>
           </div>
