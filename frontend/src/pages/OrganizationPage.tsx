@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type Organization } from "../lib/api";
-import { MONTHS, currencyOptions, normalizeSlugInput, timezoneOptions } from "../lib/format";
-import { Card, Field, PageHeader, SelectField, Spinner } from "../components/ui";
+import { MONTHS, currencyOptions, formatDate, normalizeSlugInput, timezoneOptions } from "../lib/format";
+import { useHolidays } from "../lib/queries";
+import { Card, Field, Notice, PageHeader, SelectField, Spinner } from "../components/ui";
 import { SettingsForm } from "../components/SettingsForm";
 import { SECURITY_MODULES } from "./SecurityPage";
 import { APPROVAL_MODULES } from "./ApprovalRulesPage";
@@ -16,6 +17,7 @@ export function OrganizationPage({ organization, token, canEdit }: { organizatio
         {/* Every registered module except those on the Security page; each module's
             settings appear here as it is built, with no new screen code. */}
         <SettingsForm organizationId={organization.id} token={token} excludeModules={[...SECURITY_MODULES, ...APPROVAL_MODULES]} />
+        <HolidaysCard organization={organization} token={token} canEdit={canEdit} />
       </div>
     </>
   );
@@ -114,5 +116,60 @@ function ProfileCard({ organization, token, canEdit }: { organization: Organizat
         </fieldset>
       </Card>
     </form>
+  );
+}
+
+/** Task 4.3: the days business-day deadlines skip, besides the weekend. */
+function HolidaysCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
+  const queryClient = useQueryClient();
+  const holidays = useHolidays(token, organization.id);
+  const [day, setDay] = useState("");
+  const [name, setName] = useState("");
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["holidays", organization.id] });
+  const add = useMutation({
+    mutationFn: async () => (await api.post("/organizations/holidays", { holiday_date: day, name },
+      { headers: authHeaders(token) })).data,
+    onSuccess: () => { setDay(""); setName(""); refresh(); },
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => { await api.delete(`/organizations/holidays/${id}`, { headers: authHeaders(token) }); },
+    onSuccess: refresh,
+  });
+
+  return (
+    <Card title="Holidays" description="Non-working days. Deadlines counted in business days skip them, as well as the weekend.">
+      <div className="stack">
+        {holidays.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
+        {holidays.isError && <Notice>{getApiError(holidays.error)}</Notice>}
+        {holidays.data?.length === 0 && <p className="form-note">No holidays yet.</p>}
+        {holidays.data?.map((h) => (
+          <div key={h.id} className="setting-row">
+            <p className="setting-text"><strong>{formatDate(h.holiday_date)}</strong> · {h.name}</p>
+            {canEdit && (
+              <div className="setting-actions">
+                <button type="button" className="btn btn-danger-ghost" disabled={remove.isPending}
+                  onClick={() => remove.mutate(h.id)}>Remove</button>
+              </div>
+            )}
+          </div>
+        ))}
+        {remove.isError && <Notice>{getApiError(remove.error)}</Notice>}
+        {canEdit && (
+          <form className="stack" onSubmit={(event: FormEvent) => { event.preventDefault(); add.mutate(); }}>
+            <fieldset className="form-grid" disabled={add.isPending}>
+              <Field label="Date" type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
+              <Field label="Name" required maxLength={100} placeholder="e.g. Independence Day" value={name}
+                onChange={(e) => setName(e.target.value)} />
+            </fieldset>
+            {add.isError && <Notice>{getApiError(add.error)}</Notice>}
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary" disabled={add.isPending || !day || !name.trim()}>
+                {add.isPending ? <><Spinner />Adding…</> : "Add holiday"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Card>
   );
 }

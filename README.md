@@ -60,7 +60,8 @@ id. Until the modules exist, `python scripts/sample_approval.py --email <you>`
 starts a sample request in the dev database.
 
 A step can also have a time limit ("days to complete", business or calendar
-days; business days skip weekends and the organization's holidays). The clock
+days; business days skip the organization's weekend, set by `calendar.weekend`, and
+its holidays, both under Settings, Organization). The clock
 stops while a request is on hold or waiting for a clarification answer.
 `fn_enqueue_reminders` (pg_cron, every 15 minutes) reminds the step's approvers
 the day before it is due and every day while it is overdue; reminders are queued

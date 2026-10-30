@@ -10,11 +10,12 @@ from .config import get_settings
 from .db import get_service_client
 from .context import Context
 from .permissions import require_member
-from .routers import approvals, delegations, health, invitations, notifications, organizations, roles, security
+from .routers import approvals, delegations, health, holidays, invitations, notifications, organizations, roles, security
 from .routers import settings as settings_routes
 
 app = FastAPI(title="Bid Management SaaS API")
 app.include_router(health.router)
+app.include_router(holidays.router)
 app.include_router(organizations.router)
 app.include_router(invitations.router)
 app.include_router(roles.router)
