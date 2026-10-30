@@ -60,7 +60,8 @@ id. Until the modules exist, `python scripts/sample_approval.py --email <you>`
 starts a sample request in the dev database.
 
 A step can also have a time limit ("days to complete", business or calendar
-days; business days skip weekends and the organization's holidays). The clock
+days; business days skip the organization's weekend, set by `calendar.weekend`, and
+its holidays, both under Settings, Organization). The clock
 stops while a request is on hold or waiting for a clarification answer.
 `fn_enqueue_reminders` (pg_cron, every 15 minutes) reminds the step's approvers
 the day before it is due and every day while it is overdue; reminders are queued
@@ -72,6 +73,21 @@ who manage approvals can reassign a request's current step, with a reason.
 New Supabase project: enable the `pg_cron` extension first, then run the runner
 against it. It refuses to run on a non-empty, untracked database; for a database
 already built from these files, run `--baseline` once.
+
+### Email
+
+Code never sends email directly. It queues a row in `email_log` (a template name
+plus the values it needs) with `fn_queue_email`, and the email worker, started
+with the API, sends due emails every 30 seconds and retries a failure up to 5
+times. Approval emails are queued by a trigger on `approval_decisions`, so any
+module that starts approvals gets them; invitations are queued by the
+invitations API. Templates live in `backend/app/email/templates.py`.
+
+`EMAIL_PROVIDER` picks where mail goes: `console` (the default) prints each email
+and saves it as an `.eml` file under `backend/.mail/`; `smtp` sends through
+`SMTP_HOST`/`SMTP_PORT`, for example a local Mailpit inbox
+(`docker run -p 8025:8025 -p 1025:1025 axllent/mailpit`, then open
+http://localhost:8025). Sender domains per organization come in Task 4.5b.
 
 ## Running locally
 

@@ -277,3 +277,6 @@ export type AppNotification = {
   is_read: boolean;
   created_at: string;
 };
+
+/** A non-working day for business-day deadlines (Task 4.3). */
+export type Holiday = { id: string; holiday_date: string; name: string };

@@ -53,15 +53,6 @@ const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
 ];
 const GROUP_OF = Object.fromEntries(NAV.map((item) => [item.id, item.group])) as Record<Section, NavGroup>;
 
-// The money chain: each stage fills in as its phase of the plan is built.
-const STAGES: { label: string; phase: string; hint: string }[] = [
-  { label: "Plan", phase: "6–7", hint: "Feasibility, estimates and budgets" },
-  { label: "Procure", phase: "8", hint: "Vendors, bid packages, awards and contracts" },
-  { label: "Build", phase: "9", hint: "Progress, inspection and certification" },
-  { label: "Pay", phase: "9", hint: "Payment applications, invoices and payments" },
-  { label: "Close", phase: "10", hint: "Closeout, final audit and lessons learned" },
-];
-
 export function Workspace({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const token = session.access_token;
   const queryClient = useQueryClient();
@@ -114,16 +105,6 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
         <OrganizationSwitcher organization={organization} token={token} />
         <nav className="nav" aria-label="Main">
           <NavSection label="Workspace" ids={visible.filter((id) => GROUP_OF[id] === "Workspace")} current={current} go={go} />
-          <div className="nav-group nav-stages">
-            <span className="nav-group-label">Money chain</span>
-            {STAGES.map((stage, index) => (
-              <button key={stage.label} type="button" className="nav-item" disabled title={stage.hint}>
-                <span className="nav-stage-number" aria-hidden="true">{index + 1}</span>
-                <span className="nav-item-label">{stage.label}</span>
-                <span className="nav-stage-phase">Phase {stage.phase}</span>
-              </button>
-            ))}
-          </div>
           <NavSection label="Settings" ids={visible.filter((id) => GROUP_OF[id] === "Settings")} current={current} go={go} />
         </nav>
         <div className="sidebar-footer">

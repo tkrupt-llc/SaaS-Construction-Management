@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
-  type AppNotification, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
+  type AppNotification, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
   type SecurityPolicy, type SettingView,
 } from "./api";
 import { supabase } from "./supabase";
@@ -137,5 +137,12 @@ export function useUnreadCount(token: string, organizationId: string) {
     queryKey: ["notifications-unread", organizationId],
     refetchInterval: 60_000,
     queryFn: async () => (await api.get<{ count: number }>("/notifications/unread-count", { headers: authHeaders(token) })).data.count,
+  });
+}
+
+export function useHolidays(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["holidays", organizationId],
+    queryFn: async () => (await api.get<Holiday[]>("/organizations/holidays", { headers: authHeaders(token) })).data,
   });
 }

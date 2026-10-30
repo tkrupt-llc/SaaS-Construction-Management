@@ -14,3 +14,8 @@ __pycache__/
 node_modules/
 dist/
 *.tsbuildinfo
+
+# Local Claude Code skills and settings
+.claude/
+# Emails saved by the console email provider
+backend/.mail/

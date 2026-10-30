@@ -1,4 +1,6 @@
+import asyncio
 import re
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
 from postgrest.exceptions import APIError
@@ -9,12 +11,25 @@ from supabase_auth.errors import AuthApiError, AuthWeakPasswordError
 from .config import get_settings
 from .db import get_service_client
 from .context import Context
+from .email.worker import run_forever as run_email_worker
 from .permissions import require_member
-from .routers import approvals, delegations, health, invitations, notifications, organizations, roles, security
+from .routers import approvals, delegations, health, holidays, invitations, notifications, organizations, roles, security
 from .routers import settings as settings_routes
 
-app = FastAPI(title="Bid Management SaaS API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # The email worker sends queued emails every 30 seconds (EMAIL_WORKER=off
+    # disables it, e.g. when another process sends).
+    worker = asyncio.create_task(run_email_worker()) if get_settings().email_worker else None
+    yield
+    if worker:
+        worker.cancel()
+
+
+app = FastAPI(title="Bid Management SaaS API", lifespan=lifespan)
 app.include_router(health.router)
+app.include_router(holidays.router)
 app.include_router(organizations.router)
 app.include_router(invitations.router)
 app.include_router(roles.router)
