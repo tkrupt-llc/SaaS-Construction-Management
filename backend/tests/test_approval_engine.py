@@ -69,7 +69,7 @@ def inbox_ids(client) -> set[str]:
 
 PM_THEN_ADMIN = [
     {"name": "Project manager review", "approver_role": "project_manager",
-     "allowed_actions": ["partial_approved", "clarification_requested", "on_hold", "revision_requested"]},
+     "allowed_actions": ["partial_approved", "clarification_requested", "on_hold"]},
     {"name": "Admin sign-off", "approver_role": "admin", "applies_above": 1000,
      "allowed_actions": ["amount_adjusted"]},
 ]
@@ -213,7 +213,7 @@ def test_reject_revise_clarify_and_hold(service, org, pm, requester):
     assert [h["action"] for h in rejected.json()["history"]] == [
         "submitted", "clarification_requested", "clarification_answered", "on_hold", "hold_released", "rejected"]
 
-    # Sent back for revision, the record can be submitted again.
+    # Rejected, the record can be submitted again.
     subject = str(uuid.uuid4())
     args = {"p_organization_id": org.org_id, "p_process_key": "change_order", "p_subject_id": subject,
             "p_project_id": None, "p_title": "Again", "p_amount": 10, "p_actor": requester.user_id}
@@ -221,8 +221,25 @@ def test_reject_revise_clarify_and_hold(service, org, pm, requester):
     with pytest.raises(APIError) as twice:
         service.rpc("fn_start_approval", args).execute()
     assert twice.value.code == "PT409"                                          # one request under way per record
-    assert decide(pm.client, first["id"], "revision_requested", notes="Split the cost").json()["status"] == "revision_requested"
+    assert decide(pm.client, first["id"], "rejected", notes="Split the cost").json()["status"] == "rejected"
     assert service.rpc("fn_start_approval", args).execute().data[0]["status"] == "pending"
+
+
+def test_request_revision_is_no_longer_offered(service, org, pm, requester):
+    # Sending back is a rejection with a reason; questions use request clarification.
+    for process in rules(org.client).values():
+        assert "revision_requested" not in process["actions"]
+        assert all("revision_requested" not in step["allowed_actions"] for step in process["steps"])
+    assert save(org.client, "change_order", [{"name": "PM", "approver_role": "project_manager",
+                                              "allowed_actions": ["revision_requested"]}]).status_code == 422
+    assert save(org.client, "change_order", [{"name": "PM", "approver_role": "project_manager"}]).status_code == 200
+    run = start(service, org.org_id, requester.user_id)
+    assert decide(pm.client, run["id"], "revision_requested", notes="Fix it").status_code == 422
+    with pytest.raises(APIError) as refused:
+        service.rpc("fn_decide_approval", {"p_organization_id": org.org_id, "p_run_id": run["id"],
+                                           "p_action": "revision_requested", "p_amount": None, "p_notes": "Fix it",
+                                           "p_actor": pm.user_id}).execute()
+    assert refused.value.code == "PT422"
 
 
 def test_submitter_can_withdraw(service, org, pm, requester):

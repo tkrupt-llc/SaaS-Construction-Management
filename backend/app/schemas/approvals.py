@@ -1,11 +1,12 @@
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-OptionalAction = Literal["partial_approved", "amount_adjusted", "revision_requested", "clarification_requested", "on_hold"]
-Decision = Literal["approved", "partial_approved", "amount_adjusted", "rejected", "revision_requested",
+OptionalAction = Literal["partial_approved", "amount_adjusted", "clarification_requested", "on_hold"]
+Decision = Literal["approved", "partial_approved", "amount_adjusted", "rejected",
                    "clarification_requested", "on_hold", "hold_released"]
 
 
@@ -18,6 +19,9 @@ class ApprovalStepIn(BaseModel):
     applies_above: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     applies_up_to: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     allowed_actions: list[OptionalAction] = Field(default_factory=list, max_length=5)
+    # Days to complete the step once it is current; None = no time limit.
+    due_days: int | None = Field(default=None, ge=1, le=365)
+    due_day_type: Literal["business", "calendar"] | None = None
 
     @model_validator(mode="after")
     def one_approver(self):
@@ -25,6 +29,8 @@ class ApprovalStepIn(BaseModel):
             raise ValueError("Choose either a role or a person to approve each step.")
         if self.applies_above is not None and self.applies_up_to is not None and self.applies_up_to <= self.applies_above:
             raise ValueError("A step's upper amount must be more than its lower one.")
+        if (self.due_days is None) != (self.due_day_type is None):
+            raise ValueError("Give both the days to complete and whether they are business or calendar days.")
         return self
 
 
@@ -43,3 +49,18 @@ class ApprovalDecisionIn(BaseModel):
 
 class ApprovalNoteIn(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class DelegationIn(BaseModel):
+    """Time away: delegate_user_id approves for user_id (default: the caller)
+    from starts_on to ends_on, both included."""
+    user_id: UUID | None = None
+    delegate_user_id: UUID
+    starts_on: date
+    ends_on: date
+
+
+class ReassignIn(BaseModel):
+    """Move a request's current step to another member."""
+    user_id: UUID
+    reason: str = Field(min_length=1, max_length=2000)

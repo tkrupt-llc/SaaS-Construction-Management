@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
-  type ApprovalProcessRules, type ApprovalRequest, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
+  type AppNotification, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
   type SecurityPolicy, type SettingView,
 } from "./api";
 import { supabase } from "./supabase";
@@ -112,5 +112,30 @@ export function useApprovalRequest(token: string, organizationId: string, id: st
     queryKey: ["approval", organizationId, id],
     enabled: !!id,
     queryFn: async () => (await api.get<ApprovalRequest>(`/approvals/requests/${id}`, { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useDelegations(token: string, organizationId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["delegations", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<Delegation[]>("/approvals/delegations", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useNotifications(token: string, organizationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["notifications", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<AppNotification[]>("/notifications", { headers: authHeaders(token) })).data,
+  });
+}
+
+/** Polled, so new reminders show on the bell without a reload. */
+export function useUnreadCount(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["notifications-unread", organizationId],
+    refetchInterval: 60_000,
+    queryFn: async () => (await api.get<{ count: number }>("/notifications/unread-count", { headers: authHeaders(token) })).data.count,
   });
 }

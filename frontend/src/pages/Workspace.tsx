@@ -8,6 +8,7 @@ import {
 import { useMembers, useMyOrganizations, useRoles, useSecurityPolicy } from "../lib/queries";
 import { Avatar, Icon, type IconName } from "../components/ui";
 import { CommandBar, type CommandItem } from "../components/CommandBar";
+import { NotificationsBell } from "../components/NotificationsBell";
 import { ErrorScreen, LoadingScreen, OrganizationPicker } from "./StatusScreens";
 import { MfaRequiredScreen } from "./MfaSetup";
 import { OverviewPage } from "./OverviewPage";
@@ -22,7 +23,8 @@ import { TeamPage } from "./TeamPage";
 export type Section = "overview" | "approvals" | "organization" | "team" | "roles" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
-export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string };
+export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string }
+  | { kind: "request"; id: string };
 
 const PAGES: Record<Section, { label: string; icon: IconName }> = {
   overview: { label: "Overview", icon: "home" },
@@ -154,19 +156,24 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             <span className="search-trigger-text">Search or jump to…</span>
             <kbd className="kbd">Ctrl K</kbd>
           </button>
+          <NotificationsBell organization={organization} token={token}
+            onOpenRequest={(id) => go("approvals", { kind: "request", id })} />
         </header>
         <main className="page" key={organization.id}>
           {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")}
             available={visible} onNavigate={go} />}
           {current === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
           {current === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")}
+            canManageApprovals={can("approvals.manage")}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "roles" && <RolesPage organization={organization} token={token} canManage={can("roles.manage")}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
-          {current === "approvals" && <ApprovalsPage organization={organization} token={token} canManage={can("approvals.manage")} />}
+          {current === "approvals" && <ApprovalsPage organization={organization} token={token} canManage={can("approvals.manage")}
+            intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "approval_rules" && <ApprovalRulesPage organization={organization} token={token} canViewMembers={can("members.view")} />}
           {current === "security" && <SecurityPage organization={organization} token={token} userId={session.user.id} onOpenAccount={() => go("account")} />}
-          {current === "account" && <AccountPage organization={organization} token={token} userId={session.user.id} email={session.user.email ?? ""} />}
+          {current === "account" && <AccountPage organization={organization} token={token} userId={session.user.id} email={session.user.email ?? ""}
+            canViewMembers={can("members.view")} />}
         </main>
       </div>
 

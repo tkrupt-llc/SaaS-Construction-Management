@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, authHeaders, getApiError, type Invitation, type Organization, type OrganizationMember, type PendingInvitation, type Role,
@@ -8,12 +8,13 @@ import { useMembers, usePendingInvitations, useRoles } from "../lib/queries";
 import { Avatar, Field, Icon, Notice, PageHeader, SelectField, Spinner, StatusChip } from "../components/ui";
 import { DataGrid, type GridColumn } from "../components/DataGrid";
 import { SidePanel } from "../components/SidePanel";
+import { AwaySection } from "../components/AwaySection";
 import type { Intent } from "./Workspace";
 
 type Panel = { kind: "invite" } | { kind: "member"; id: string } | null;
 
-export function TeamPage({ organization, token, canInvite, canManageMembers, intent, onIntentHandled }: {
-  organization: Organization; token: string; canInvite: boolean; canManageMembers: boolean;
+export function TeamPage({ organization, token, canInvite, canManageMembers, canManageApprovals, intent, onIntentHandled }: {
+  organization: Organization; token: string; canInvite: boolean; canManageMembers: boolean; canManageApprovals: boolean;
   intent: Intent | null; onIntentHandled: () => void;
 }) {
   const roles = useRoles(token, organization.id).data ?? [];
@@ -51,7 +52,10 @@ export function TeamPage({ organization, token, canInvite, canManageMembers, int
         organizationId={organization.id} token={token} roles={roles} myPermissions={myPermissions} />
       <MemberPanel member={member} onClose={() => setPanel(null)} organizationId={organization.id} token={token}
         roles={roles} myPermissions={myPermissions} canManage={canManageMembers}
-        currentUserId={organization.membership.user_id} />
+        currentUserId={organization.membership.user_id}
+        away={member && canManageApprovals && member.user_id !== organization.membership.user_id
+          ? <AwaySection organization={organization} token={token} userId={member.user_id} self={false} canViewMembers />
+          : null} />
     </>
   );
 }
@@ -101,68 +105,58 @@ function MembersGrid({ members, loading, error, currentUserId, selectedId, onOpe
   );
 }
 
-function MemberPanel({ member, onClose, organizationId, token, roles, myPermissions, canManage, currentUserId }: {
+function MemberPanel({ member, onClose, organizationId, token, roles, myPermissions, canManage, currentUserId, away }: {
   member: OrganizationMember | null; onClose: () => void; organizationId: string; token: string; roles: Role[];
   myPermissions: string[]; canManage: boolean; currentUserId: string;
+  /** Their time away, for those who manage approvals. */
+  away: ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const [role, setRole] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
-  useEffect(() => { setRole(member?.role ?? ""); setConfirmRemove(false); }, [member?.user_id, member?.role]);
+  useEffect(() => { setConfirmRemove(false); }, [member?.user_id]);
 
   const holdsAll = (permissions: string[]) => permissions.every((p) => myPermissions.includes(p));
   const permissionsOf = (key: string) => roles.find((r) => r.key === key)?.permissions ?? [];
   // You can manage someone only if you hold every permission of their role (as the server checks).
   const manageable = !!member && canManage && member.user_id !== currentUserId && holdsAll(permissionsOf(member.role));
-  const grantable = roles.filter((r) => holdsAll(r.permissions));
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["members", organizationId] });
     queryClient.invalidateQueries({ queryKey: ["roles", organizationId] });
   };
-  const save = useMutation({
-    mutationFn: async () => (await api.patch(`/organizations/members/${member!.user_id}`, { role }, { headers: authHeaders(token) })).data,
-    onSuccess: refresh,
-  });
   const remove = useMutation({
     mutationFn: async () => { await api.delete(`/organizations/members/${member!.user_id}`, { headers: authHeaders(token) }); },
     onSuccess: () => { refresh(); onClose(); },
   });
-  const busy = save.isPending || remove.isPending;
-  const error = save.error ?? remove.error;
 
   return (
-    <SidePanel open={!!member} onOpenChange={(open) => { if (!open) { save.reset(); remove.reset(); onClose(); } }}
+    <SidePanel open={!!member} onOpenChange={(open) => { if (!open) { remove.reset(); onClose(); } }}
       title={member?.full_name || member?.email || "Member"} description={member?.email}
       footer={manageable && (
         <>
           {confirmRemove
-            ? <button type="button" className="btn btn-danger-ghost" disabled={busy} onClick={() => remove.mutate()}>
+            ? <button type="button" className="btn btn-danger-ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>
                 {remove.isPending ? "Removing…" : "Confirm removal"}
               </button>
-            : <button type="button" className="btn btn-danger-ghost" disabled={busy} onClick={() => setConfirmRemove(true)}>Remove from organization</button>}
-          <span className="grid-spacer" />
-          <button type="submit" form="member-form" className="btn btn-primary" disabled={busy || role === member?.role}>
-            {save.isPending ? <><Spinner />Saving…</> : "Save"}
-          </button>
+            : <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmRemove(true)}>Remove from organization</button>}
         </>
       )}>
       {member && (
-        <form id="member-form" className="stack" onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+        <div className="stack">
           <div className="panel-chips"><StatusChip tone="green">Active</StatusChip></div>
           <dl className="details">
             <div className="details-row"><dt>Email</dt><dd>{member.email}</dd></div>
             <div className="details-row"><dt>Role</dt><dd>{member.role_name}</dd></div>
             <div className="details-row"><dt>Joined</dt><dd>{formatDate(member.joined_at)}</dd></div>
           </dl>
-          {manageable && (
-            <SelectField label="Change role" value={role} onChange={(e) => setRole(e.target.value)} disabled={busy}>
-              {grantable.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
-            </SelectField>
-          )}
-          {save.isSuccess && role === member.role && <Notice tone="success">Role updated.</Notice>}
-          {error && <Notice>{getApiError(error)}</Notice>}
-        </form>
+          {remove.isError && <Notice>{getApiError(remove.error)}</Notice>}
+        </div>
+      )}
+      {member && away && (
+        <div>
+          <h3 className="panel-section-title">Time away</h3>
+          {away}
+        </div>
       )}
     </SidePanel>
   );

@@ -648,3 +648,15 @@ code, .mono { font-family: var(--font-mono); }
 .chain-step-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .chain-add { align-self: flex-start; }
+
+/* Notifications bell (Phase 4) */
+.bell { position: relative; }
+.bell-badge {
+  position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  color: #fff; background: var(--danger); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center;
+}
+.bell .menu { left: auto; right: 0; width: 340px; max-height: 420px; overflow-y: auto; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; }
+.bell .menu-item.unread .menu-item-text span { font-weight: 600; }
+.bell .menu-item-text span { white-space: normal; }
+.bell-empty { padding: 12px 8px; color: var(--text-tertiary); font-size: 13px; }
