@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
@@ -14,7 +15,8 @@ router = APIRouter(prefix="/approvals", tags=["approvals"])
 
 RUN_FIELDS = ("id,process_key,subject_id,project_id,title,requested_amount,current_amount,status,current_position,"
               "awaiting_clarification,submitted_by,submitted_at,finished_at")
-STEP_FIELDS = "position,name,approver_role,approver_user_id,applies_above,applies_up_to,allowed_actions"
+STEP_FIELDS = ("position,name,approver_role,approver_user_id,applies_above,applies_up_to,allowed_actions,"
+               "due_days,due_day_type")
 OPEN = ("pending", "on_hold")
 
 
@@ -37,6 +39,17 @@ def _people(user_ids) -> dict[str, str]:
 def _role_names(organization_id: str) -> dict[str, str]:
     rows = get_service_client().table("roles").select("key,name").eq("organization_id", organization_id).execute().data
     return {row["key"]: row["name"] for row in rows}
+
+
+def _org_today(organization_id: str) -> date:
+    return date.fromisoformat(get_service_client().rpc("fn_org_today", {"p_organization_id": organization_id}).execute().data)
+
+
+def _due(step: dict | None, today: date) -> dict:
+    """The current step's due date and how many days it is late (0 when not late)."""
+    due_on = step["due_on"] if step else None
+    return {"due_on": due_on,
+            "overdue_days": max(0, (today - date.fromisoformat(due_on)).days) if due_on else 0}
 
 
 def _approver_label(step: dict, roles: dict[str, str], people: dict[str, str]) -> str:
@@ -95,7 +108,8 @@ def save_rules(process_key: str, body: ApprovalChainSave, ctx: Context = Depends
               "approver_user_id": str(step.approver_user_id) if step.approver_user_id else None,
               "applies_above": float(step.applies_above) if step.applies_above is not None else None,
               "applies_up_to": float(step.applies_up_to) if step.applies_up_to is not None else None,
-              "allowed_actions": step.allowed_actions} for step in body.steps]
+              "allowed_actions": step.allowed_actions,
+              "due_days": step.due_days, "due_day_type": step.due_day_type} for step in body.steps]
     _rpc("fn_save_approval_chain", {
         "p_organization_id": ctx.organization_id, "p_process_key": process_key,
         "p_project_id": str(body.project_id) if body.project_id else None, "p_steps": steps, "p_actor": ctx.user_id,
@@ -124,10 +138,11 @@ def _summaries(ctx: Context, runs: list[dict]) -> list[dict]:
     db = get_service_client()
     labels = {p["key"]: p["label"] for p in db.table("approval_processes").select("key,label").execute().data}
     current = {(s["run_id"], s["position"]): s for s in
-               db.table("approval_run_steps").select("run_id,position,name,approver_role,approver_user_id")
+               db.table("approval_run_steps").select("run_id,position,name,approver_role,approver_user_id,due_on")
                .in_("run_id", [r["id"] for r in runs]).eq("status", "current").execute().data}
     roles = _role_names(ctx.organization_id)
     people = _people([r["submitted_by"] for r in runs] + [s["approver_user_id"] for s in current.values()])
+    today = _org_today(ctx.organization_id)
     rows = []
     for run in runs:
         step = current.get((run["id"], run["current_position"]))
@@ -137,6 +152,7 @@ def _summaries(ctx: Context, runs: list[dict]) -> list[dict]:
             "submitted_by_name": people.get(run["submitted_by"], ""),
             "current_step": step["name"] if step else None,
             "current_approver": _approver_label(step, roles, people) if step else None,
+            **_due(step, today),
         })
     return rows
 
@@ -181,7 +197,8 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         raise HTTPException(404, "Record not found")
     run = runs[0]
     steps = (db.table("approval_run_steps")
-             .select("position,name,approver_role,approver_user_id,allowed_actions,status,approved_amount,decided_by,decided_at")
+             .select("position,name,approver_role,approver_user_id,allowed_actions,status,approved_amount,decided_by,decided_at,"
+                     "due_days,due_day_type,due_on")
              .eq("run_id", run["id"]).order("position").execute().data)
     approver_of = [s for s in steps if _is_approver(ctx, s)]
     if run["submitted_by"] != ctx.user_id and not approver_of and not ctx.can("approvals.manage"):
@@ -228,6 +245,7 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         "allowed_actions": current["allowed_actions"] if can_decide else [],
         "max_amount": max_amount,
         "approve_blocked": approve_blocked,
+        **_due(current, _org_today(ctx.organization_id)),
         "can_answer": bool(open_ and own and run["awaiting_clarification"]),
         "can_cancel": bool(open_ and own),
     }

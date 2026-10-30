@@ -18,6 +18,9 @@ class ApprovalStepIn(BaseModel):
     applies_above: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     applies_up_to: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     allowed_actions: list[OptionalAction] = Field(default_factory=list, max_length=5)
+    # Days to complete the step once it is current; None = no time limit.
+    due_days: int | None = Field(default=None, ge=1, le=365)
+    due_day_type: Literal["business", "calendar"] | None = None
 
     @model_validator(mode="after")
     def one_approver(self):
@@ -25,6 +28,8 @@ class ApprovalStepIn(BaseModel):
             raise ValueError("Choose either a role or a person to approve each step.")
         if self.applies_above is not None and self.applies_up_to is not None and self.applies_up_to <= self.applies_above:
             raise ValueError("A step's upper amount must be more than its lower one.")
+        if (self.due_days is None) != (self.due_day_type is None):
+            raise ValueError("Give both the days to complete and whether they are business or calendar days.")
         return self
 
 
