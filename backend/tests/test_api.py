@@ -258,6 +258,10 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/approvals/delegations"),
         ("POST", "/approvals/delegations"),
         ("DELETE", "/approvals/delegations/{delegation_id}"),
+        ("GET", "/notifications"),
+        ("GET", "/notifications/unread-count"),
+        ("POST", "/notifications/{notification_id}/read"),
+        ("POST", "/notifications/read-all"),
     }
     needs_permission = {
         ("GET", "/organizations/members"): "members.view",

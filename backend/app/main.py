@@ -10,7 +10,7 @@ from .config import get_settings
 from .db import get_service_client
 from .context import Context
 from .permissions import require_member
-from .routers import approvals, delegations, health, invitations, organizations, roles, security
+from .routers import approvals, delegations, health, invitations, notifications, organizations, roles, security
 from .routers import settings as settings_routes
 
 app = FastAPI(title="Bid Management SaaS API")
@@ -22,6 +22,7 @@ app.include_router(security.router)
 app.include_router(settings_routes.router)
 app.include_router(delegations.router)
 app.include_router(approvals.router)
+app.include_router(notifications.router)
 
 
 class SignupBody(BaseModel):

@@ -131,6 +131,14 @@ FUNCTION_CALLS = {
                                          "p_project_id": None, "p_steps": [], "p_actor": c["actor"]},
     "fn_delete_approval_chain": lambda c: {"p_organization_id": c["org"], "p_process_key": "award",
                                            "p_project_id": str(uuid.uuid4()), "p_actor": c["actor"]},
+    "fn_reassign_approval": lambda c: {"p_organization_id": c["org"], "p_run_id": str(uuid.uuid4()),
+                                       "p_to_user": str(uuid.uuid4()), "p_reason": "x", "p_actor": c["actor"]},
+    # Someone else's time away: needs approvals.manage.
+    "fn_save_delegation": lambda c: {"p_organization_id": c["org"], "p_user_id": str(uuid.uuid4()),
+                                     "p_delegate_user_id": str(uuid.uuid4()), "p_starts_on": "2030-01-01",
+                                     "p_ends_on": "2030-01-02", "p_actor": c["actor"]},
+    "fn_cancel_delegation": lambda c: {"p_organization_id": c["org"], "p_delegation_id": str(uuid.uuid4()),
+                                       "p_actor": c["actor"]},
 }
 
 
