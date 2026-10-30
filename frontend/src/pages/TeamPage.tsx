@@ -112,63 +112,45 @@ function MemberPanel({ member, onClose, organizationId, token, roles, myPermissi
   away: ReactNode;
 }) {
   const queryClient = useQueryClient();
-  const [role, setRole] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
-  useEffect(() => { setRole(member?.role ?? ""); setConfirmRemove(false); }, [member?.user_id, member?.role]);
+  useEffect(() => { setConfirmRemove(false); }, [member?.user_id]);
 
   const holdsAll = (permissions: string[]) => permissions.every((p) => myPermissions.includes(p));
   const permissionsOf = (key: string) => roles.find((r) => r.key === key)?.permissions ?? [];
   // You can manage someone only if you hold every permission of their role (as the server checks).
   const manageable = !!member && canManage && member.user_id !== currentUserId && holdsAll(permissionsOf(member.role));
-  const grantable = roles.filter((r) => holdsAll(r.permissions));
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["members", organizationId] });
     queryClient.invalidateQueries({ queryKey: ["roles", organizationId] });
   };
-  const save = useMutation({
-    mutationFn: async () => (await api.patch(`/organizations/members/${member!.user_id}`, { role }, { headers: authHeaders(token) })).data,
-    onSuccess: refresh,
-  });
   const remove = useMutation({
     mutationFn: async () => { await api.delete(`/organizations/members/${member!.user_id}`, { headers: authHeaders(token) }); },
     onSuccess: () => { refresh(); onClose(); },
   });
-  const busy = save.isPending || remove.isPending;
-  const error = save.error ?? remove.error;
 
   return (
-    <SidePanel open={!!member} onOpenChange={(open) => { if (!open) { save.reset(); remove.reset(); onClose(); } }}
+    <SidePanel open={!!member} onOpenChange={(open) => { if (!open) { remove.reset(); onClose(); } }}
       title={member?.full_name || member?.email || "Member"} description={member?.email}
       footer={manageable && (
         <>
           {confirmRemove
-            ? <button type="button" className="btn btn-danger-ghost" disabled={busy} onClick={() => remove.mutate()}>
+            ? <button type="button" className="btn btn-danger-ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>
                 {remove.isPending ? "Removing…" : "Confirm removal"}
               </button>
-            : <button type="button" className="btn btn-danger-ghost" disabled={busy} onClick={() => setConfirmRemove(true)}>Remove from organization</button>}
-          <span className="grid-spacer" />
-          <button type="submit" form="member-form" className="btn btn-primary" disabled={busy || role === member?.role}>
-            {save.isPending ? <><Spinner />Saving…</> : "Save"}
-          </button>
+            : <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmRemove(true)}>Remove from organization</button>}
         </>
       )}>
       {member && (
-        <form id="member-form" className="stack" onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+        <div className="stack">
           <div className="panel-chips"><StatusChip tone="green">Active</StatusChip></div>
           <dl className="details">
             <div className="details-row"><dt>Email</dt><dd>{member.email}</dd></div>
             <div className="details-row"><dt>Role</dt><dd>{member.role_name}</dd></div>
             <div className="details-row"><dt>Joined</dt><dd>{formatDate(member.joined_at)}</dd></div>
           </dl>
-          {manageable && (
-            <SelectField label="Change role" value={role} onChange={(e) => setRole(e.target.value)} disabled={busy}>
-              {grantable.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
-            </SelectField>
-          )}
-          {save.isSuccess && role === member.role && <Notice tone="success">Role updated.</Notice>}
-          {error && <Notice>{getApiError(error)}</Notice>}
-        </form>
+          {remove.isError && <Notice>{getApiError(remove.error)}</Notice>}
+        </div>
       )}
       {member && away && (
         <div>
