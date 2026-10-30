@@ -162,7 +162,7 @@ export type Permission = {
   description: string;
 };
 
-export type ApprovalAction = "partial_approved" | "amount_adjusted" | "revision_requested" | "clarification_requested" | "on_hold";
+export type ApprovalAction = "partial_approved" | "amount_adjusted" | "clarification_requested" | "on_hold";
 export type ApprovalDecision = "approved" | "rejected" | "hold_released" | ApprovalAction;
 
 export type ApprovalDayType = "business" | "calendar";

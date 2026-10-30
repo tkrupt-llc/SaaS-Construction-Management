@@ -15,7 +15,6 @@ import type { Intent } from "./Workspace";
 export const ACTION_LABELS: Record<ApprovalAction, string> = {
   partial_approved: "Approve part",
   amount_adjusted: "Adjust amount",
-  revision_requested: "Request revision",
   clarification_requested: "Request clarification",
   on_hold: "Put on hold",
 };
@@ -130,7 +129,7 @@ export function ApprovalsPage({ organization, token, canManage, intent, onIntent
   );
 }
 
-const NEEDS_REASON: ApprovalDecision[] = ["rejected", "revision_requested", "clarification_requested"];
+const NEEDS_REASON: ApprovalDecision[] = ["rejected", "clarification_requested"];
 const NEEDS_AMOUNT: ApprovalDecision[] = ["partial_approved", "amount_adjusted"];
 /** Hidden while approving is blocked (clarification requested, or one approval per person). */
 const APPROVING: ApprovalDecision[] = ["approved", "partial_approved", "amount_adjusted", "clarification_requested"];
@@ -232,7 +231,7 @@ function DecisionForm({ request, token, money, onDone }: {
     ? [
         { value: "hold_released", label: "Release the hold" },
         { value: "rejected", label: "Reject" },
-        ...allowed.filter((a) => a === "revision_requested" || a === "clarification_requested")
+        ...allowed.filter((a) => a === "clarification_requested")
           .map((a) => ({ value: a, label: ACTION_LABELS[a] })),
       ]
     : [

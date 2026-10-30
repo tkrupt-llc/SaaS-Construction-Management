@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-OptionalAction = Literal["partial_approved", "amount_adjusted", "revision_requested", "clarification_requested", "on_hold"]
-Decision = Literal["approved", "partial_approved", "amount_adjusted", "rejected", "revision_requested",
+OptionalAction = Literal["partial_approved", "amount_adjusted", "clarification_requested", "on_hold"]
+Decision = Literal["approved", "partial_approved", "amount_adjusted", "rejected",
                    "clarification_requested", "on_hold", "hold_released"]
 
 
