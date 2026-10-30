@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
 from ..auth import get_user_id
+from ..config import get_settings
 from ..context import Context
 from ..db import get_service_client
 from ..permissions import require_permission
@@ -47,6 +48,23 @@ def _rpc_error(exc: APIError) -> HTTPException:
     return HTTPException(422, "Invitation request could not be completed")
 
 
+def _queue_invitation_email(ctx: Context, invitation: dict, raw_token: str) -> None:
+    db = get_service_client()
+    organization = db.table("organizations").select("name").eq("id", ctx.organization_id).execute().data[0]
+    inviter = db.table("users").select("email,full_name").eq("id", ctx.user_id).execute().data[0]
+    role = (db.table("roles").select("name").eq("organization_id", ctx.organization_id)
+            .eq("key", invitation["role"]).execute().data)
+    db.rpc("fn_queue_email", {
+        "p_organization_id": ctx.organization_id, "p_recipient_email": invitation["email"],
+        "p_recipient_type": "invitee", "p_email_type": "invitation", "p_template": "invitation",
+        "p_payload": {"organization_name": organization["name"],
+                      "inviter_name": inviter["full_name"] or inviter["email"],
+                      "role_name": role[0]["name"] if role else invitation["role"],
+                      "accept_url": f"{get_settings().frontend_url}/?invite={raw_token}"},
+        "p_reference_type": "organization_invitations", "p_reference_id": invitation["id"],
+    }).execute()
+
+
 @router.post("", status_code=201)
 def create_invitation(body: InvitationCreate, ctx: Context = Depends(require_permission("members.invite"))):
     raw_token = secrets.token_urlsafe(32)
@@ -63,8 +81,9 @@ def create_invitation(body: InvitationCreate, ctx: Context = Depends(require_per
     except APIError as exc:
         raise _rpc_error(exc) from exc
     invitation = data[0]
-    # Email delivery is planned for Phase 4. Return the raw token once so it can
-    # be delivered manually in the meantime; only its hash is stored in Supabase.
+    _queue_invitation_email(ctx, invitation, raw_token)
+    # The raw token is also returned once, so the link can still be copied while
+    # emails go to the console provider; only its hash is stored in Supabase.
     return {"id": invitation["id"], "email": invitation["email"],
             "role": invitation["role"], "expires_at": invitation["expires_at"],
             "token": raw_token}
