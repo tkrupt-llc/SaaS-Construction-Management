@@ -165,6 +165,8 @@ export type Permission = {
 export type ApprovalAction = "partial_approved" | "amount_adjusted" | "revision_requested" | "clarification_requested" | "on_hold";
 export type ApprovalDecision = "approved" | "rejected" | "hold_released" | ApprovalAction;
 
+export type ApprovalDayType = "business" | "calendar";
+
 export type ApprovalStepRule = {
   position: number;
   name: string;
@@ -175,6 +177,9 @@ export type ApprovalStepRule = {
   applies_above: number | null;
   applies_up_to: number | null;
   allowed_actions: ApprovalAction[];
+  /** Days to complete the step once it is current; null = no time limit. */
+  due_days: number | null;
+  due_day_type: ApprovalDayType | null;
   approver_label: string;
   /** A named approver who is no longer an active member. */
   approver_inactive: boolean;
@@ -215,6 +220,12 @@ export type ApprovalRequestRow = {
   finished_at: string | null;
   current_step: string | null;
   current_approver: string | null;
+  /** The current step's last day (ISO date); null without a time limit. */
+  due_on: string | null;
+  /** Days past due_on; 0 when not late. */
+  overdue_days: number;
+  /** The clock is stopped: on hold, or waiting for a clarification answer. */
+  paused: boolean;
 };
 
 export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current_approver"> & {
@@ -227,6 +238,10 @@ export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current
   history: {
     id: string; position: number | null; action: string; amount: number | null; notes: string | null;
     actor_name: string | null; created_at: string;
+    /** A delegate's decision: whom they stood in for. */
+    on_behalf_of_name: string | null;
+    /** A reassigned entry: who the step moved to. */
+    assigned_to_name: string | null;
   }[];
   can_decide: boolean;
   allowed_actions: ApprovalAction[];
@@ -236,4 +251,5 @@ export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current
   approve_blocked: string | null;
   can_answer: boolean;
   can_cancel: boolean;
+  can_reassign: boolean;
 };

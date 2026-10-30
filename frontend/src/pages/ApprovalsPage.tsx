@@ -4,7 +4,7 @@ import {
   api, authHeaders, getApiError, type ApprovalAction, type ApprovalDecision, type ApprovalRequest,
   type ApprovalRequestRow, type ApprovalStatus, type Organization,
 } from "../lib/api";
-import { useApprovalRequest, useApprovalRequests } from "../lib/queries";
+import { useApprovalRequest, useApprovalRequests, useMembers } from "../lib/queries";
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { Notice, PageHeader, Spinner, StatusChip, type ChipTone } from "../components/ui";
 import { DataGrid, type GridColumn } from "../components/DataGrid";
@@ -24,6 +24,7 @@ const HISTORY_LABELS: Record<string, string> = {
   partial_approved: "Approved in part", amount_adjusted: "Adjusted the amount and approved", rejected: "Rejected",
   revision_requested: "Sent back for revision", clarification_requested: "Requested clarification",
   clarification_answered: "Answered", on_hold: "Put on hold", hold_released: "Released the hold", cancelled: "Withdrew",
+  reassigned: "Reassigned",
 };
 
 const STATUS: Record<ApprovalStatus, { tone: ChipTone; label: string }> = {
@@ -39,6 +40,16 @@ function RequestStatus({ request }: { request: Pick<ApprovalRequestRow, "status"
   if (request.status === "pending" && request.awaiting_clarification) return <StatusChip tone="amber">Clarification requested</StatusChip>;
   const status = STATUS[request.status];
   return <StatusChip tone={status.tone}>{status.label}</StatusChip>;
+}
+
+/** The current step's time limit: paused, overdue or due on a date. */
+function DueChip({ request }: { request: Pick<ApprovalRequestRow, "status" | "due_on" | "overdue_days" | "paused"> }) {
+  if ((request.status !== "pending" && request.status !== "on_hold") || !request.due_on) return null;
+  if (request.paused) return <StatusChip tone="grey">Paused</StatusChip>;
+  if (request.overdue_days > 0) {
+    return <StatusChip tone="red">Overdue {request.overdue_days} day{request.overdue_days === 1 ? "" : "s"}</StatusChip>;
+  }
+  return <StatusChip tone="blue">Due {formatDate(request.due_on)}</StatusChip>;
 }
 
 type List = "inbox" | "submitted" | "open" | "finished";
@@ -71,6 +82,10 @@ export function ApprovalsPage({ organization, token, canManage }: {
       ),
     },
     { id: "status", header: "Status", value: (r) => STATUS[r.status].label, cell: (r) => <RequestStatus request={r} /> },
+    {
+      id: "due", header: "Due", value: (r) => r.due_on ?? "", exportValue: (r) => r.due_on ?? "",
+      cell: (r) => <DueChip request={r} />,
+    },
     {
       id: "step", header: "Waiting on", value: (r) => r.current_step ?? "",
       cell: (r) => r.current_step
@@ -136,6 +151,7 @@ function RequestPanel({ id, organization, token, onClose }: {
         <div className="stack">
           <div className="request-summary">
             <RequestStatus request={request} />
+            <DueChip request={request} />
             {request.has_amount && (
               <span className="request-amount">
                 {money(request.current_amount)}
@@ -178,13 +194,20 @@ function RequestPanel({ id, organization, token, onClose }: {
                     <span className="cell-title">{HISTORY_LABELS[entry.action] ?? entry.action}</span>
                     {entry.amount !== null && request.has_amount && <span>{money(entry.amount)}</span>}
                   </div>
-                  <span className="cell-meta">{entry.actor_name ?? "System"} · {formatDateTime(entry.created_at)}</span>
+                  <span className="cell-meta">
+                    {entry.actor_name ?? "System"}
+                    {entry.on_behalf_of_name && `, on behalf of ${entry.on_behalf_of_name}`}
+                    {" · "}{formatDateTime(entry.created_at)}
+                  </span>
+                  {entry.assigned_to_name && <span className="cell-meta">Reassigned to {entry.assigned_to_name}</span>}
                   {entry.notes && <p className="approval-note">{entry.notes}</p>}
                 </li>
               ))}
             </ul>
           </div>
 
+          {request.can_reassign && <ReassignForm key={request.current_position} request={request}
+            organization={organization} token={token} onDone={refresh} />}
           {request.can_cancel && <CancelButton request={request} token={token} onDone={refresh} />}
         </div>
       )}
@@ -304,5 +327,53 @@ function CancelButton({ request, token, onDone }: { request: ApprovalRequest; to
           </button>
         : <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirming(true)}>Withdraw request</button>}
     </div>
+  );
+}
+
+/** Those who manage approvals move the current step to another member. */
+function ReassignForm({ request, organization, token, onDone }: {
+  request: ApprovalRequest; organization: Organization; token: string; onDone: (r: ApprovalRequest) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [userId, setUserId] = useState("");
+  const [reason, setReason] = useState("");
+  const members = useMembers(token, organization.id, open).data ?? [];
+  const reassign = useMutation({
+    mutationFn: async () => (await api.post<ApprovalRequest>(`/approvals/requests/${request.id}/reassign`,
+      { user_id: userId, reason }, { headers: authHeaders(token) })).data,
+    onSuccess: (updated) => { setOpen(false); setUserId(""); setReason(""); onDone(updated); },
+  });
+  if (!open) {
+    return (
+      <div className="decision-actions">
+        <button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>Reassign</button>
+      </div>
+    );
+  }
+  return (
+    <form className="decision-form" onSubmit={(event: FormEvent) => { event.preventDefault(); reassign.mutate(); }}>
+      <h3 className="panel-section-title">Reassign this step</h3>
+      <fieldset className="stack" disabled={reassign.isPending}>
+        <label className="field">
+          <span className="field-label">Move to</span>
+          <select className="input select" required value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="" disabled>Choose a member</option>
+            {members.filter((m) => m.user_id !== request.submitted_by).map((m) => (
+              <option key={m.user_id} value={m.user_id}>{m.full_name || m.email}</option>
+            ))}
+          </select>
+        </label>
+        <textarea className="input textarea" rows={2} maxLength={2000} required value={reason}
+          aria-label="Reason" placeholder="Why it is moving, e.g. on site all week"
+          onChange={(e) => setReason(e.target.value)} />
+        {reassign.isError && <Notice>{getApiError(reassign.error)}</Notice>}
+        <div className="decision-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={!userId || !reason.trim()}>
+            {reassign.isPending ? <><Spinner />Reassigning…</> : "Reassign"}
+          </button>
+        </div>
+      </fieldset>
+    </form>
   );
 }

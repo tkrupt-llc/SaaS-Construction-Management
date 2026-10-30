@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  api, authHeaders, getApiError, type ApprovalAction, type ApprovalProcessRules, type Organization,
+  api, authHeaders, getApiError, type ApprovalAction, type ApprovalDayType, type ApprovalProcessRules, type Organization,
 } from "../lib/api";
 import { useApprovalRules, useMembers, useRoles } from "../lib/queries";
 import { formatDate, formatMoney } from "../lib/format";
@@ -85,6 +85,7 @@ export function ApprovalRulesPage({ organization, token, canViewMembers }: {
                     <span className="cell-meta">
                       {step.approver_label}
                       {p.has_amount && ` · ${rangeText({ above: step.applies_above, upTo: step.applies_up_to }, money)}`}
+                      {step.due_days !== null && ` · within ${dueText(step.due_days, step.due_day_type!)}`}
                       {step.allowed_actions.length > 0 && ` · can also ${step.allowed_actions.map((a) => ACTION_LABELS[a].toLowerCase()).join(", ")}`}
                     </span>
                   </div>
@@ -110,8 +111,15 @@ type DraftStep = {
   approver: string;
   appliesAbove: string;
   appliesUpTo: string;
+  /** Days to complete; "" = no time limit. */
+  dueDays: string;
+  dueType: ApprovalDayType;
   actions: ApprovalAction[];
 };
+
+function dueText(days: number, type: ApprovalDayType) {
+  return `${days} ${type} day${days === 1 ? "" : "s"}`;
+}
 
 let nextDraftId = 1;
 
@@ -126,6 +134,8 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
     approver: s.approver_role ? `role:${s.approver_role}` : `user:${s.approver_user_id}`,
     appliesAbove: s.applies_above === null ? "" : String(s.applies_above),
     appliesUpTo: s.applies_up_to === null ? "" : String(s.applies_up_to),
+    dueDays: s.due_days === null ? "" : String(s.due_days),
+    dueType: s.due_day_type ?? "business",
     actions: s.allowed_actions,
   })));
 
@@ -137,6 +147,8 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
         approver_user_id: s.approver.startsWith("user:") ? s.approver.slice(5) : null,
         applies_above: s.appliesAbove === "" ? null : Number(s.appliesAbove),
         applies_up_to: s.appliesUpTo === "" ? null : Number(s.appliesUpTo),
+        due_days: s.dueDays === "" ? null : Number(s.dueDays),
+        due_day_type: s.dueDays === "" ? null : s.dueType,
         allowed_actions: s.actions,
       })),
     }, { headers: authHeaders(token) })).data,
@@ -153,7 +165,7 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
     setSteps(next);
   };
   const add = () => setSteps([...steps, {
-    id: nextDraftId++, name: "", approver: "role:admin", appliesAbove: "", appliesUpTo: "", actions: process?.actions ?? [],
+    id: nextDraftId++, name: "", approver: "role:admin", appliesAbove: "", appliesUpTo: "", dueDays: "", dueType: "business", actions: process?.actions ?? [],
   }]);
 
   // A named approver who has left still shows, so the rule can be seen and changed.
@@ -206,6 +218,21 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
                           ))}
                         </optgroup>
                       )}
+                    </select>
+                  </label>
+                </div>
+                <div className="chain-step-fields">
+                  <label className="field">
+                    <span className="field-label">Days to complete</span>
+                    <input className="input" type="number" min="1" max="365" step="1" placeholder="No limit"
+                      value={step.dueDays} onChange={(e) => update(step.id, { dueDays: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Counted in</span>
+                    <select className="input select" value={step.dueType} disabled={step.dueDays === ""}
+                      onChange={(e) => update(step.id, { dueType: e.target.value as ApprovalDayType })}>
+                      <option value="business">Business days</option>
+                      <option value="calendar">Calendar days</option>
                     </select>
                   </label>
                 </div>
