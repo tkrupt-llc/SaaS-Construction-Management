@@ -59,6 +59,16 @@ by setting its process's `on_finish` hook to a function that takes the request
 id. Until the modules exist, `python scripts/sample_approval.py --email <you>`
 starts a sample request in the dev database.
 
+A step can also have a time limit ("days to complete", business or calendar
+days; business days skip weekends and the organization's holidays). The clock
+stops while a request is on hold or waiting for a clarification answer.
+`fn_enqueue_reminders` (pg_cron, every 15 minutes) reminds the step's approvers
+the day before it is due and every day while it is overdue; reminders are queued
+in `reminders` for the email service and shown at once in the notifications bell.
+Someone away can hand their approvals to a colleague for a date range
+(`approval_delegations`; decisions are recorded "on behalf of" them), and those
+who manage approvals can reassign a request's current step, with a reason.
+
 New Supabase project: enable the `pg_cron` extension first, then run the runner
 against it. It refuses to run on a non-empty, untracked database; for a database
 already built from these files, run `--baseline` once.
