@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -48,3 +49,12 @@ class ApprovalDecisionIn(BaseModel):
 
 class ApprovalNoteIn(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class DelegationIn(BaseModel):
+    """Time away: delegate_user_id approves for user_id (default: the caller)
+    from starts_on to ends_on, both included."""
+    user_id: UUID | None = None
+    delegate_user_id: UUID
+    starts_on: date
+    ends_on: date

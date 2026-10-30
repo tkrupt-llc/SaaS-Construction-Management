@@ -185,8 +185,9 @@ def all_requests(status: Literal["open", "finished"] = "open",
 
 
 def _is_approver(ctx: Context, step: dict) -> bool:
-    # The same rule as fn_is_step_approver; ctx is already an active member.
-    return step["approver_role"] == ctx.role or step["approver_user_id"] == ctx.user_id
+    # fn_is_step_approver itself, so the delegation rules live in one place.
+    return bool(_rpc("fn_is_step_approver", {"p_organization_id": ctx.organization_id, "p_role": step["approver_role"],
+                                             "p_approver_user_id": step["approver_user_id"], "p_user": ctx.user_id}))
 
 
 def _request(ctx: Context, run_id: UUID) -> dict:
@@ -206,11 +207,12 @@ def _request(ctx: Context, run_id: UUID) -> dict:
     if run["submitted_by"] != ctx.user_id and not approver_of and not ctx.can("approvals.manage"):
         raise HTTPException(404, "Record not found")
 
-    decisions = (db.table("approval_decisions").select("id,position,action,amount,notes,actor,created_at")
+    decisions = (db.table("approval_decisions").select("id,position,action,amount,notes,actor,on_behalf_of,created_at")
                  .eq("run_id", run["id"]).order("created_at").execute().data)
     roles = _role_names(ctx.organization_id)
     people = _people([run["submitted_by"]] + [s["approver_user_id"] for s in steps]
-                     + [s["decided_by"] for s in steps] + [d["actor"] for d in decisions])
+                     + [s["decided_by"] for s in steps] + [d["actor"] for d in decisions]
+                     + [d["on_behalf_of"] for d in decisions])
     process = (db.table("approval_processes").select("label,has_amount").eq("key", run["process_key"])
                .execute().data[0])
 
@@ -242,7 +244,9 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         "submitted_by_name": people.get(run["submitted_by"], ""),
         "steps": [{**s, "approver_label": _approver_label(s, roles, people),
                    "decided_by_name": people.get(s["decided_by"])} for s in steps],
-        "history": [{**d, "actor_name": people.get(d["actor"]) if d["actor"] else None} for d in decisions],
+        "history": [{**d, "actor_name": people.get(d["actor"]) if d["actor"] else None,
+                     "on_behalf_of_name": people.get(d["on_behalf_of"]) if d["on_behalf_of"] else None}
+                    for d in decisions],
         "can_decide": can_decide,
         "allowed_actions": current["allowed_actions"] if can_decide else [],
         "max_amount": max_amount,
