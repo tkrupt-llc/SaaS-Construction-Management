@@ -13,7 +13,7 @@ from .db import get_service_client
 from .context import Context
 from .email.worker import run_forever as run_email_worker
 from .permissions import require_member
-from .routers import approvals, delegations, health, holidays, invitations, notifications, organizations, roles, security
+from .routers import approvals, delegations, health, holidays, invitations, notifications, organizations, project_setup, projects, roles, security
 from .routers import settings as settings_routes
 
 
@@ -30,6 +30,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Bid Management SaaS API", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(holidays.router)
+app.include_router(project_setup.router)
+app.include_router(projects.router)
 app.include_router(organizations.router)
 app.include_router(invitations.router)
 app.include_router(roles.router)

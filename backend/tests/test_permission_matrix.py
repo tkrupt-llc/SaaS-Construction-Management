@@ -48,7 +48,12 @@ def catalog(service) -> list[str]:
 
 @pytest.fixture(scope="module")
 def org(service):
-    return _make_tenant(service, "x")
+    tenant = _make_tenant(service, "x")
+    # Two members per permission outgrow the trial plan's seats: put this
+    # organization on the unlimited plan.
+    enterprise = service.table("plans").select("id").eq("code", "enterprise").execute().data[0]["id"]
+    service.table("subscriptions").update({"plan_id": enterprise}).eq("organization_id", tenant.org_id).execute()
+    return tenant
 
 
 @pytest.fixture(scope="module")
@@ -137,6 +142,21 @@ FUNCTION_CALLS = {
     "fn_save_delegation": lambda c: {"p_organization_id": c["org"], "p_user_id": str(uuid.uuid4()),
                                      "p_delegate_user_id": str(uuid.uuid4()), "p_starts_on": "2030-01-01",
                                      "p_ends_on": "2030-01-02", "p_actor": c["actor"]},
+    # A type that does not exist: refused after the permission check.
+    "fn_create_project": lambda c: {"p_organization_id": c["org"], "p_actor": c["actor"], "p_name": "x",
+                                    "p_project_type_id": str(uuid.uuid4()), "p_status": None, "p_details": None,
+                                    "p_my_project_role_id": None},
+    # Project setup: blank names and unknown ids are refused after the permission check.
+    "fn_save_project_type": lambda c: {"p_organization_id": c["org"], "p_type_id": None, "p_name": "",
+                                       "p_is_active": True, "p_phases": [], "p_actor": c["actor"]},
+    "fn_delete_project_type": lambda c: {"p_organization_id": c["org"], "p_type_id": str(uuid.uuid4()),
+                                         "p_actor": c["actor"]},
+    "fn_save_project_role": lambda c: {"p_organization_id": c["org"], "p_role_id": None, "p_name": "",
+                                       "p_manages_project": False, "p_is_active": True, "p_actor": c["actor"]},
+    "fn_delete_project_role": lambda c: {"p_organization_id": c["org"], "p_role_id": str(uuid.uuid4()),
+                                         "p_actor": c["actor"]},
+    "fn_reorder_project_setup": lambda c: {"p_organization_id": c["org"], "p_types": None, "p_roles": None,
+                                           "p_actor": c["actor"]},
     "fn_cancel_delegation": lambda c: {"p_organization_id": c["org"], "p_delegation_id": str(uuid.uuid4()),
                                        "p_actor": c["actor"]},
 }

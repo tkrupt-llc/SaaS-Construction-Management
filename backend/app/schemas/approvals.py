@@ -14,6 +14,7 @@ class ApprovalStepIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     approver_role: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,19}$")
     approver_user_id: UUID | None = None
+    approver_project_role_id: UUID | None = None   # whoever holds this role on the request's project
     # The step is needed when the amount is above applies_above and at most
     # applies_up_to; None = no limit on that side.
     applies_above: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
@@ -25,8 +26,8 @@ class ApprovalStepIn(BaseModel):
 
     @model_validator(mode="after")
     def one_approver(self):
-        if (self.approver_role is None) == (self.approver_user_id is None):
-            raise ValueError("Choose either a role or a person to approve each step.")
+        if sum(x is not None for x in (self.approver_role, self.approver_user_id, self.approver_project_role_id)) != 1:
+            raise ValueError("Choose one role, project role or person to approve each step.")
         if self.applies_above is not None and self.applies_up_to is not None and self.applies_up_to <= self.applies_above:
             raise ValueError("A step's upper amount must be more than its lower one.")
         if (self.due_days is None) != (self.due_day_type is None):

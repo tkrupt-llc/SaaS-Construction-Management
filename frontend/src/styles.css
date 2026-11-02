@@ -105,7 +105,8 @@ code, .mono { font-family: var(--font-mono); }
   display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto;
   border: 0; border-radius: var(--radius-sm); color: var(--text-tertiary); background: transparent;
 }
-.icon-btn:hover { color: var(--text); background: var(--surface-hover); }
+.icon-btn:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+.icon-btn:disabled { opacity: .35; }
 .icon-btn:focus-visible { outline: none; box-shadow: var(--ring); }
 
 .link-btn { padding: 0; border: 0; color: var(--primary); background: none; font-size: inherit; font-weight: 500; }
@@ -658,3 +659,13 @@ code, .mono { font-family: var(--font-mono); }
 .bell .menu-item.unread .menu-item-text span { font-weight: 600; }
 .bell .menu-item-text span { white-space: normal; }
 .bell-empty { padding: 12px 8px; color: var(--text-tertiary); font-size: 13px; }
+
+/* Projects (Task 7.1) */
+.page-back { margin-bottom: 12px; font-size: 13px; }
+.page-header h1 .chip, .page-header h1 .badge { vertical-align: middle; margin-left: 6px; font-size: 12px; }
+.team-list { margin: 0; padding: 0; list-style: none; }
+.team-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--border); }
+.team-row:first-child { border-top: 0; }
+.team-row .person-text { flex: 1; min-width: 0; }
+.team-roles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 6px; }

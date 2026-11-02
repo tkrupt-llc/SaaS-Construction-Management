@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
-from ..permissions import require_member
+from ..permissions import require_member, require_visible_project
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -37,12 +37,12 @@ def effective_settings(organization_id: str, project_id: str | None = None,
 
 
 def _check_scope(ctx: Context, project_id: UUID | None, contract_id: UUID | None) -> None:
-    # Another organization's project or contract is simply not found.
-    db = get_service_client()
-    for table, record_id in (("projects", project_id), ("contracts", contract_id)):
-        if record_id and not (db.table(table).select("id").eq("id", str(record_id))
-                              .eq("organization_id", ctx.organization_id).execute().data):
-            raise HTTPException(404, "Record not found")
+    # Another organization's project or contract is simply not found, and so is
+    # a project the caller cannot see.
+    require_visible_project(ctx, project_id)
+    if contract_id and not (get_service_client().table("contracts").select("id").eq("id", str(contract_id))
+                            .eq("organization_id", ctx.organization_id).execute().data):
+        raise HTTPException(404, "Record not found")
 
 
 def _views(ctx: Context, project_id: UUID | None = None, contract_id: UUID | None = None) -> list[dict]:
@@ -74,6 +74,7 @@ def list_settings(project_id: UUID | None = None, contract_id: UUID | None = Non
 def set_setting(key: str, body: SettingUpdate, ctx: Context = Depends(require_member)):
     """Set a value at one level. The setting's own edit permission, its allowed
     levels and its validation are checked in the database."""
+    _check_scope(ctx, body.project_id, body.contract_id)
     try:
         get_service_client().rpc("fn_set_setting", {
             "p_organization_id": ctx.organization_id, "p_key": key, "p_level": body.level,
@@ -90,6 +91,7 @@ def set_setting(key: str, body: SettingUpdate, ctx: Context = Depends(require_me
 def reset_setting(key: str, level: Level = "organization", project_id: UUID | None = None,
                   contract_id: UUID | None = None, ctx: Context = Depends(require_member)):
     """Remove the value at one level so the setting inherits from the level above."""
+    _check_scope(ctx, project_id, contract_id)
     try:
         get_service_client().rpc("fn_reset_setting", {
             "p_organization_id": ctx.organization_id, "p_key": key, "p_level": level,

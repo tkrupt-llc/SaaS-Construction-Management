@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, authHeaders, getApiError, type ApprovalAction, type ApprovalDayType, type ApprovalProcessRules, type Organization,
 } from "../lib/api";
-import { useApprovalRules, useMembers, useRoles } from "../lib/queries";
+import { useApprovalRules, useMembers, useProjectRoles, useRoles } from "../lib/queries";
 import { formatDate, formatMoney } from "../lib/format";
 import { Badge, Card, Icon, Notice, PageHeader, Spinner } from "../components/ui";
 import { SettingsForm } from "../components/SettingsForm";
@@ -53,22 +53,57 @@ function GapNotice({ steps, money }: { steps: AmountRange[]; money: (n: number) 
 export function ApprovalRulesPage({ organization, token, canViewMembers }: {
   organization: Organization; token: string; canViewMembers: boolean;
 }) {
-  const rules = useApprovalRules(token, organization.id);
-  const [editing, setEditing] = useState<string | null>(null);
-  const process = rules.data?.find((p) => p.key === editing) ?? null;
-  const money = (amount: number) => formatMoney(amount, organization.currency);
-
   return (
     <>
       <PageHeader title="Approval rules"
         description="Who approves each kind of request, in order. Requests already under way keep the steps they started with." />
       <div className="stack-lg">
-        {rules.isLoading && <div className="inline-loading"><Spinner />Loading rules…</div>}
-        {rules.isError && <Notice>{getApiError(rules.error)}</Notice>}
-        {rules.data?.map((p) => (
-          <Card key={p.key} title={p.label} description={p.description}
+        <ApprovalRulesList organization={organization} token={token} canViewMembers={canViewMembers} />
+        <SettingsForm organizationId={organization.id} token={token} modules={APPROVAL_MODULES} />
+      </div>
+    </>
+  );
+}
+
+/** Each process's chain. With projectId, the project's: its own steps where it
+ *  has them, else the organization's, which editing turns into the project's own. */
+export function ApprovalRulesList({ organization, token, canViewMembers, projectId }: {
+  organization: Organization; token: string; canViewMembers: boolean; projectId?: string;
+}) {
+  const queryClient = useQueryClient();
+  const rules = useApprovalRules(token, organization.id, projectId);
+  const [editing, setEditing] = useState<string | null>(null);
+  const process = rules.data?.find((p) => p.key === editing) ?? null;
+  const money = (amount: number) => formatMoney(amount, organization.currency);
+  const useCompanyRules = useMutation({
+    mutationFn: async (key: string) => {
+      await api.delete(`/approvals/rules/${key}`, { headers: authHeaders(token), params: { project_id: projectId } });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["approval-rules", organization.id] }),
+  });
+
+  return (
+    <>
+      {rules.isLoading && <div className="inline-loading"><Spinner />Loading rules…</div>}
+      {rules.isError && <Notice>{getApiError(rules.error)}</Notice>}
+      {useCompanyRules.isError && <Notice>{getApiError(useCompanyRules.error)}</Notice>}
+      {rules.data?.map((p) => (
+          <Card key={p.key} description={p.description}
+            title={<>{p.label}{projectId && (
+              <> <Badge tone={p.source === "project" ? "primary" : "neutral"}>
+                {p.source === "project" ? "This project's steps" : "Company rules"}
+              </Badge></>
+            )}</>}
             actions={p.can_edit && (
-              <button type="button" className="btn btn-secondary" onClick={() => setEditing(p.key)}>Edit steps</button>
+              <>
+                {projectId && p.source === "project" && (
+                  <button type="button" className="btn btn-ghost" disabled={useCompanyRules.isPending}
+                    onClick={() => useCompanyRules.mutate(p.key)}>Use company rules</button>
+                )}
+                <button type="button" className="btn btn-secondary" onClick={() => setEditing(p.key)}>
+                  {projectId && p.source !== "project" ? "Set steps for this project" : "Edit steps"}
+                </button>
+              </>
             )}
             footer={p.updated_by && (
               <span className="card-footer-status cell-meta">Last changed by {p.updated_by} on {formatDate(p.updated_at!)}</span>
@@ -94,12 +129,10 @@ export function ApprovalRulesPage({ organization, token, canViewMembers }: {
             </ol>
             {p.has_amount && <GapNotice steps={p.steps.map((s) => ({ above: s.applies_above, upTo: s.applies_up_to }))} money={money} />}
           </Card>
-        ))}
-        <SettingsForm organizationId={organization.id} token={token} modules={APPROVAL_MODULES} />
-      </div>
+      ))}
 
       <ChainEditor key={editing ?? "closed"} process={process} organization={organization} token={token}
-        canViewMembers={canViewMembers} onClose={() => setEditing(null)} />
+        canViewMembers={canViewMembers} projectId={projectId} onClose={() => setEditing(null)} />
     </>
   );
 }
@@ -107,7 +140,7 @@ export function ApprovalRulesPage({ organization, token, canViewMembers }: {
 type DraftStep = {
   id: number;
   name: string;
-  /** "role:<key>" or "user:<id>" */
+  /** "role:<key>", "project_role:<id>" or "user:<id>" */
   approver: string;
   appliesAbove: string;
   appliesUpTo: string;
@@ -123,15 +156,18 @@ function dueText(days: number, type: ApprovalDayType) {
 
 let nextDraftId = 1;
 
-function ChainEditor({ process, organization, token, canViewMembers, onClose }: {
-  process: ApprovalProcessRules | null; organization: Organization; token: string; canViewMembers: boolean; onClose: () => void;
+function ChainEditor({ process, organization, token, canViewMembers, projectId, onClose }: {
+  process: ApprovalProcessRules | null; organization: Organization; token: string; canViewMembers: boolean;
+  projectId?: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const roles = useRoles(token, organization.id, !!process).data ?? [];
+  const projectRoles = useProjectRoles(token, organization.id, !!process).data ?? [];
   const members = useMembers(token, organization.id, !!process && canViewMembers).data ?? [];
   const [steps, setSteps] = useState<DraftStep[]>(() => (process?.steps ?? []).map((s) => ({
     id: nextDraftId++, name: s.name,
-    approver: s.approver_role ? `role:${s.approver_role}` : `user:${s.approver_user_id}`,
+    approver: s.approver_role ? `role:${s.approver_role}`
+      : s.approver_project_role_id ? `project_role:${s.approver_project_role_id}` : `user:${s.approver_user_id}`,
     appliesAbove: s.applies_above === null ? "" : String(s.applies_above),
     appliesUpTo: s.applies_up_to === null ? "" : String(s.applies_up_to),
     dueDays: s.due_days === null ? "" : String(s.due_days),
@@ -141,10 +177,12 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
 
   const save = useMutation({
     mutationFn: async () => (await api.put(`/approvals/rules/${process!.key}`, {
+      project_id: projectId ?? null,
       steps: steps.map((s) => ({
         name: s.name.trim(),
         approver_role: s.approver.startsWith("role:") ? s.approver.slice(5) : null,
         approver_user_id: s.approver.startsWith("user:") ? s.approver.slice(5) : null,
+        approver_project_role_id: s.approver.startsWith("project_role:") ? s.approver.slice(13) : null,
         applies_above: s.appliesAbove === "" ? null : Number(s.appliesAbove),
         applies_up_to: s.appliesUpTo === "" ? null : Number(s.appliesUpTo),
         due_days: s.dueDays === "" ? null : Number(s.dueDays),
@@ -175,7 +213,9 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
   return (
     <SidePanel open={!!process} onOpenChange={(next) => { if (!next) onClose(); }}
       title={process ? `${process.label} approval steps` : ""}
-      description="Steps run in order. Approve and reject are always available; choose which other actions each step offers."
+      description={projectId
+        ? "These steps apply to this project's requests only. Approve and reject are always available."
+        : "Steps run in order. Approve and reject are always available; choose which other actions each step offers."}
       footer={(
         <>
           <span className="grid-spacer" />
@@ -208,6 +248,13 @@ function ChainEditor({ process, organization, token, canViewMembers, onClose }: 
                       <optgroup label="Anyone with the role">
                         {roles.map((r) => <option key={r.key} value={`role:${r.key}`}>{r.name}</option>)}
                       </optgroup>
+                      {projectRoles.length > 0 && (
+                        <optgroup label="Project role (on the request's project)">
+                          {projectRoles.filter((r) => r.is_active || step.approver === `project_role:${r.id}`).map((r) => (
+                            <option key={r.id} value={`project_role:${r.id}`}>{r.name} (this project)</option>
+                          ))}
+                        </optgroup>
+                      )}
                       {(members.length > 0 || strayApprovers.length > 0) && (
                         <optgroup label="A named person">
                           {members.map((m) => <option key={m.user_id} value={`user:${m.user_id}`}>{m.full_name || m.email}</option>)}

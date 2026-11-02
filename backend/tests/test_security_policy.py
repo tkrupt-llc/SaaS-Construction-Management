@@ -121,7 +121,8 @@ def test_required_mfa_blocks_api_and_direct_reads_until_set_up(service, org, oth
 
     enroll_mfa(member.client)
     assert api.get("/me", headers=headers(member.client)).status_code == 200
-    assert member.client.table("projects").select("id").eq("id", org.project_id).execute().data
+    # (The organization row, not a project: projects are visible to their team only.)
+    assert member.client.table("organizations").select("id").eq("id", org.org_id).execute().data
 
 
 def test_member_mfa_status(org, member):
