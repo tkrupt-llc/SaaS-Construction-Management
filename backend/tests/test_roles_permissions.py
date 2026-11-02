@@ -85,7 +85,7 @@ def test_new_organization_gets_default_roles(org, catalog):
     assert set(roles) == {"admin", "project_manager"}
     assert roles["admin"]["is_system"] is True
     assert set(roles["admin"]["permissions"]) == catalog
-    assert roles["project_manager"]["permissions"] == ["members.view"]
+    assert roles["project_manager"]["permissions"] == ["members.view", "projects.create"]
 
 
 def test_me_reports_effective_permissions(org, viewer, catalog):

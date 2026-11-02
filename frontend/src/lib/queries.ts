@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   api, authHeaders,
   type AppNotification, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
-  type SecurityPolicy, type SettingView,
+  type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView,
 } from "./api";
 import { supabase } from "./supabase";
 
@@ -86,10 +86,13 @@ export function useMyOrganizations(token: string) {
   });
 }
 
-export function useApprovalRules(token: string, organizationId: string) {
+/** The organization's rules, or a project's (its overrides, else the organization's) when projectId is given. */
+export function useApprovalRules(token: string, organizationId: string, projectId?: string) {
   return useQuery({
-    queryKey: ["approval-rules", organizationId],
-    queryFn: async () => (await api.get<ApprovalProcessRules[]>("/approvals/rules", { headers: authHeaders(token) })).data,
+    queryKey: ["approval-rules", organizationId, projectId ?? null],
+    queryFn: async () => (await api.get<ApprovalProcessRules[]>("/approvals/rules", {
+      headers: authHeaders(token), params: { project_id: projectId },
+    })).data,
   });
 }
 
@@ -144,5 +147,43 @@ export function useHolidays(token: string, organizationId: string) {
   return useQuery({
     queryKey: ["holidays", organizationId],
     queryFn: async () => (await api.get<Holiday[]>("/organizations/holidays", { headers: authHeaders(token) })).data,
+  });
+}
+
+export type ProjectFilters = { status?: ProjectStatus | ""; type?: string; archived?: boolean };
+
+/** The projects the caller can see: their teams', or all with View all projects. */
+export function useProjects(token: string, organizationId: string, filters: ProjectFilters = {}, enabled = true) {
+  return useQuery({
+    queryKey: ["projects", organizationId, filters.status || null, filters.type || null, !!filters.archived],
+    enabled,
+    queryFn: async () => (await api.get<ProjectRow[]>("/projects", {
+      headers: authHeaders(token),
+      params: { status: filters.status || undefined, type: filters.type || undefined, archived: filters.archived || undefined },
+    })).data,
+  });
+}
+
+export function useProject(token: string, organizationId: string, id: string | null) {
+  return useQuery({
+    queryKey: ["project", organizationId, id],
+    enabled: !!id,
+    queryFn: async () => (await api.get<ProjectDetail>(`/projects/${id}`, { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useProjectTypes(token: string, organizationId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["project-types", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<ProjectType[]>("/projects/setup/types", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useProjectRoles(token: string, organizationId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["project-roles", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<ProjectRole[]>("/projects/setup/roles", { headers: authHeaders(token) })).data,
   });
 }

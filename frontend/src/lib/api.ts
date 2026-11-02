@@ -172,6 +172,8 @@ export type ApprovalStepRule = {
   name: string;
   approver_role: string | null;
   approver_user_id: string | null;
+  /** Whoever holds this project role on the request's project. */
+  approver_project_role_id: string | null;
   /** The step is needed only when the amount is above applies_above and at most
    *  applies_up_to; null = no limit on that side. */
   applies_above: number | null;
@@ -280,3 +282,70 @@ export type AppNotification = {
 
 /** A non-working day for business-day deadlines (Task 4.3). */
 export type Holiday = { id: string; holiday_date: string; name: string };
+
+// ---------------------------------------------------------------------------
+// Projects (Task 7.1)
+// ---------------------------------------------------------------------------
+
+export type ProjectStatus = "planning" | "active" | "on_hold" | "completed" | "cancelled";
+
+export type ProjectRow = {
+  id: string;
+  name: string;
+  status: ProjectStatus;
+  project_type_id: string | null;
+  type_name: string | null;
+  current_phase_id: string | null;
+  phase_name: string | null;
+  start_date: string | null;
+  estimated_end_date: string | null;
+  archived_at: string | null;
+  /** Names of the team members holding a role that manages the project. */
+  managers: string[];
+};
+
+export type ProjectPhase = { id: string; name: string; position: number };
+
+export type ProjectRoleRef = { id: string; key: string; name: string; manages_project: boolean };
+
+export type ProjectTeamMember = { user_id: string; name: string | null; email: string | null; roles: ProjectRoleRef[] };
+
+export type ProjectFields = {
+  description: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zip_code: string | null;
+  client_name: string | null;
+  general_contractor_name: string | null;
+  construction_manager_name: string | null;
+  start_date: string | null;
+  estimated_end_date: string | null;
+};
+
+export type ProjectDetail = ProjectRow & ProjectFields & {
+  phases: ProjectPhase[];
+  team: ProjectTeamMember[];
+  can_edit: boolean;
+};
+
+/** A company's project type, with the phases a new project of the type starts with. */
+export type ProjectType = {
+  id: string;
+  name: string;
+  sort_order: number;
+  is_active: boolean;
+  in_use: boolean;
+  phases: ProjectPhase[];
+};
+
+/** Who does what on a project. Grants no permissions; manages_project lets holders edit the project. */
+export type ProjectRole = {
+  id: string;
+  key: string;
+  name: string;
+  manages_project: boolean;
+  sort_order: number;
+  is_active: boolean;
+  in_use: boolean;
+};

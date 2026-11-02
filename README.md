@@ -70,9 +70,33 @@ Someone away can hand their approvals to a colleague for a date range
 (`approval_delegations`; decisions are recorded "on behalf of" them), and those
 who manage approvals can reassign a request's current step, with a reason.
 
+A step can go to a company role, a named person, or a project role ("this
+project's Project manager"); a project-role step goes to whoever holds that role
+on the request's project, so a request whose chain has one needs a project.
+
 New Supabase project: enable the `pg_cron` extension first, then run the runner
 against it. It refuses to run on a non-empty, untracked database; for a database
 already built from these files, run `--baseline` once.
+
+### Projects
+
+A member sees a project when they are on its team, or when their role holds View
+all projects or Manage all projects (`fn_user_can_see_project`; the `projects`
+read policy uses it too). Team members hold project roles (Project manager, Cost
+controller, ...; several per person, several people per role). Project roles grant
+no permissions: they place people on the team, receive approval steps, and, when
+the role "manages the project", let its holders edit the project and its team
+(`fn_user_can_edit_project`; Manage all projects can edit any project). A project
+always keeps someone who manages it, unless the change is made with Manage all
+projects.
+
+Each project has its own work phases (the End-to-End Flow's Project > Phase level),
+copied from its type's starter phases when it is created; budgets, bid packages,
+milestones and tasks are grouped under them in later phases. Progress is the
+status (planning, active, on hold, completed, cancelled); the current phase is a
+marker. Project types and project roles are per company, under Settings, Project
+setup (Manage project setup). New companies start with seven types and six roles
+(`fn_seed_project_setup`).
 
 ### Email
 

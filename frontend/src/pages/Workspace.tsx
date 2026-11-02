@@ -5,7 +5,7 @@ import { isAxiosError } from "axios";
 import {
   api, authHeaders, getApiError, getApiErrorCode, SESSION_EXPIRED_EVENT, type Organization,
 } from "../lib/api";
-import { useMembers, useMyOrganizations, useRoles, useSecurityPolicy } from "../lib/queries";
+import { useMembers, useMyOrganizations, useProjects, useRoles, useSecurityPolicy } from "../lib/queries";
 import { Avatar, Icon, type IconName } from "../components/ui";
 import { CommandBar, type CommandItem } from "../components/CommandBar";
 import { NotificationsBell } from "../components/NotificationsBell";
@@ -17,21 +17,25 @@ import { RolesPage } from "./RolesPage";
 import { AccountPage } from "./AccountPage";
 import { ApprovalRulesPage } from "./ApprovalRulesPage";
 import { ApprovalsPage } from "./ApprovalsPage";
+import { PROJECT_STATUS, ProjectsPage } from "./ProjectsPage";
+import { ProjectSetupPage } from "./ProjectSetupPage";
 import { SecurityPage } from "./SecurityPage";
 import { TeamPage } from "./TeamPage";
 
-export type Section = "overview" | "approvals" | "organization" | "team" | "roles" | "approval_rules" | "security" | "account";
+export type Section = "overview" | "approvals" | "projects" | "organization" | "team" | "roles" | "project_setup" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
 export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string }
-  | { kind: "request"; id: string };
+  | { kind: "request"; id: string } | { kind: "project"; id: string } | { kind: "new_project" };
 
 const PAGES: Record<Section, { label: string; icon: IconName }> = {
   overview: { label: "Overview", icon: "home" },
   approvals: { label: "Approvals", icon: "inbox" },
+  projects: { label: "Projects", icon: "folder" },
   organization: { label: "Organization", icon: "building" },
   team: { label: "Team", icon: "users" },
   roles: { label: "Roles", icon: "shield" },
+  project_setup: { label: "Project setup", icon: "folder" },
   approval_rules: { label: "Approval rules", icon: "layers" },
   security: { label: "Security", icon: "lock" },
   account: { label: "My account", icon: "users" },
@@ -45,9 +49,11 @@ type NavGroup = "Workspace" | "Settings";
 const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
   { id: "overview", group: "Workspace" },
   { id: "approvals", group: "Workspace" },
+  { id: "projects", group: "Workspace" },
   { id: "organization", group: "Settings", permission: "organization.manage" },
   { id: "team", group: "Settings", permission: "members.view" },
   { id: "roles", group: "Settings", permission: "roles.manage" },
+  { id: "project_setup", group: "Settings", permission: "projects.setup" },
   { id: "approval_rules", group: "Settings", permission: "approvals.manage" },
   { id: "security", group: "Settings", permission: "security.manage" },
 ];
@@ -151,6 +157,9 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "approvals" && <ApprovalsPage organization={organization} token={token} canManage={can("approvals.manage")}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
+          {current === "projects" && <ProjectsPage organization={organization} token={token} can={can}
+            intent={intent} onIntentHandled={() => setIntent(null)} />}
+          {current === "project_setup" && <ProjectSetupPage organization={organization} token={token} />}
           {current === "approval_rules" && <ApprovalRulesPage organization={organization} token={token} canViewMembers={can("members.view")} />}
           {current === "security" && <SecurityPage organization={organization} token={token} userId={session.user.id} onOpenAccount={() => go("account")} />}
           {current === "account" && <AccountPage organization={organization} token={token} userId={session.user.id} email={session.user.email ?? ""}
@@ -190,6 +199,7 @@ function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, 
   // Loaded only while the command bar is open, and only what the user may see.
   const members = useMembers(token, organization.id, open && can("members.view")).data;
   const roles = useRoles(token, organization.id, open && can("roles.manage")).data;
+  const projects = useProjects(token, organization.id, {}, open).data;
 
   const items = useMemo<CommandItem[]>(() => [
     ...pages.map((id) => ({
@@ -201,6 +211,15 @@ function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, 
       id: "action-invite", group: "Actions", label: "Invite a member", icon: <Icon name="plus" size={14} />,
       run: () => go("team", { kind: "invite" }),
     }] : []),
+    ...(can("projects.create") ? [{
+      id: "action-new-project", group: "Actions", label: "New project", icon: <Icon name="plus" size={14} />,
+      run: () => go("projects", { kind: "new_project" }),
+    }] : []),
+    ...(projects ?? []).map((project) => ({
+      id: `project-${project.id}`, group: "Projects", label: project.name,
+      meta: [project.type_name, PROJECT_STATUS[project.status].label].filter(Boolean).join(" · "),
+      icon: <Icon name="folder" size={14} />, run: () => go("projects", { kind: "project", id: project.id }),
+    })),
     ...(members ?? []).map((member) => ({
       id: `member-${member.user_id}`, group: "Members", label: member.full_name || member.email, meta: member.role_name,
       keywords: [member.email], icon: <Avatar name={member.full_name || member.email} size="sm" />,
@@ -210,7 +229,7 @@ function WorkspaceSearch({ open, onOpenChange, organization, token, pages, can, 
       id: `role-${role.id}`, group: "Roles", label: role.name, meta: `${role.member_count} members`,
       icon: <Icon name="shield" size={14} />, run: () => go("roles", { kind: "role", id: role.id }),
     })),
-  ], [pages, members, roles, can, go]);
+  ], [pages, members, roles, projects, can, go]);
 
   return <CommandBar open={open} onOpenChange={onOpenChange} items={items} />;
 }

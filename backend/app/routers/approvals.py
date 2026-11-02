@@ -8,14 +8,15 @@ from postgrest.exceptions import APIError
 from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
-from ..permissions import require_member, require_permission
+from ..permissions import require_member, require_permission, require_visible_project
 from ..schemas.approvals import ApprovalChainSave, ApprovalDecisionIn, ApprovalNoteIn, ReassignIn
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
 RUN_FIELDS = ("id,process_key,subject_id,project_id,title,requested_amount,current_amount,status,current_position,"
               "awaiting_clarification,submitted_by,submitted_at,finished_at")
-STEP_FIELDS = ("position,name,approver_role,approver_user_id,applies_above,applies_up_to,allowed_actions,"
+STEP_FIELDS = ("position,name,approver_role,approver_user_id,approver_project_role_id,applies_above,applies_up_to,"
+               "allowed_actions,"
                "due_days,due_day_type")
 OPEN = ("pending", "on_hold")
 
@@ -37,8 +38,11 @@ def _people(user_ids) -> dict[str, str]:
 
 
 def _role_names(organization_id: str) -> dict[str, str]:
-    rows = get_service_client().table("roles").select("key,name").eq("organization_id", organization_id).execute().data
-    return {row["key"]: row["name"] for row in rows}
+    """Approver names by company role key and by project role id (steps hold one or the other)."""
+    db = get_service_client()
+    rows = db.table("roles").select("key,name").eq("organization_id", organization_id).execute().data
+    project_roles = db.table("project_roles").select("id,name").eq("organization_id", organization_id).execute().data
+    return {row["key"]: row["name"] for row in rows} | {row["id"]: f"{row['name']} (this project)" for row in project_roles}
 
 
 def _org_today(organization_id: str) -> date:
@@ -57,6 +61,8 @@ def _due(step: dict | None, today: date) -> dict:
 def _approver_label(step: dict, roles: dict[str, str], people: dict[str, str]) -> str:
     if step["approver_role"]:
         return roles.get(step["approver_role"], step["approver_role"])
+    if step.get("approver_project_role_id"):
+        return roles.get(step["approver_project_role_id"], "A project role")
     return people.get(step["approver_user_id"], "A former member")
 
 
@@ -68,10 +74,8 @@ def _approver_label(step: dict, roles: dict[str, str], people: dict[str, str]) -
 def list_rules(project_id: UUID | None = None, ctx: Context = Depends(require_member)):
     """Every approval process with the chain that applies: the project's override
     when project_id is given and one exists, else the organization's."""
+    require_visible_project(ctx, project_id)
     db = get_service_client()
-    if project_id and not (db.table("projects").select("id").eq("id", str(project_id))
-                           .eq("organization_id", ctx.organization_id).execute().data):
-        raise HTTPException(404, "Record not found")
     processes = (db.table("approval_processes").select("key,label,description,has_amount,actions")
                  .order("sort_order").execute().data)
     chains = (db.table("approval_chains").select(f"id,process_key,project_id,updated_by,updated_at,approval_steps({STEP_FIELDS})")
@@ -106,8 +110,10 @@ def list_rules(project_id: UUID | None = None, ctx: Context = Depends(require_me
 @router.put("/rules/{process_key}")
 def save_rules(process_key: str, body: ApprovalChainSave, ctx: Context = Depends(require_permission("approvals.manage"))):
     """Replace a process's chain (the organization's, or a project's override)."""
+    require_visible_project(ctx, body.project_id)
     steps = [{"name": step.name.strip(), "approver_role": step.approver_role,
               "approver_user_id": str(step.approver_user_id) if step.approver_user_id else None,
+              "approver_project_role_id": str(step.approver_project_role_id) if step.approver_project_role_id else None,
               "applies_above": float(step.applies_above) if step.applies_above is not None else None,
               "applies_up_to": float(step.applies_up_to) if step.applies_up_to is not None else None,
               "allowed_actions": step.allowed_actions,
@@ -123,6 +129,7 @@ def save_rules(process_key: str, body: ApprovalChainSave, ctx: Context = Depends
 def delete_project_rules(process_key: str, project_id: UUID | None = None,
                          ctx: Context = Depends(require_permission("approvals.manage"))):
     """Remove a project's override; the project follows the organization's chain again."""
+    require_visible_project(ctx, project_id)
     _rpc("fn_delete_approval_chain", {
         "p_organization_id": ctx.organization_id, "p_process_key": process_key,
         "p_project_id": str(project_id) if project_id else None, "p_actor": ctx.user_id,
@@ -140,7 +147,7 @@ def _summaries(ctx: Context, runs: list[dict]) -> list[dict]:
     db = get_service_client()
     labels = {p["key"]: p["label"] for p in db.table("approval_processes").select("key,label").execute().data}
     current = {(s["run_id"], s["position"]): s for s in
-               db.table("approval_run_steps").select("run_id,position,name,approver_role,approver_user_id,due_on,paused_on")
+               db.table("approval_run_steps").select("run_id,position,name,approver_role,approver_user_id,approver_project_role_id,due_on,paused_on")
                .in_("run_id", [r["id"] for r in runs]).eq("status", "current").execute().data}
     roles = _role_names(ctx.organization_id)
     people = _people([r["submitted_by"] for r in runs] + [s["approver_user_id"] for s in current.values()])
@@ -184,10 +191,12 @@ def all_requests(status: Literal["open", "finished"] = "open",
     return _summaries(ctx, query.order("submitted_at", desc=True).limit(500).execute().data)
 
 
-def _is_approver(ctx: Context, step: dict) -> bool:
-    # fn_is_step_approver itself, so the delegation rules live in one place.
+def _is_approver(ctx: Context, step: dict, project_id: str | None) -> bool:
+    # fn_is_step_approver itself, so the delegation and project-role rules live in one place.
     return bool(_rpc("fn_is_step_approver", {"p_organization_id": ctx.organization_id, "p_role": step["approver_role"],
-                                             "p_approver_user_id": step["approver_user_id"], "p_user": ctx.user_id}))
+                                             "p_approver_user_id": step["approver_user_id"],
+                                             "p_project_role_id": step["approver_project_role_id"],
+                                             "p_project_id": project_id, "p_user": ctx.user_id}))
 
 
 def _request(ctx: Context, run_id: UUID) -> dict:
@@ -200,10 +209,10 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         raise HTTPException(404, "Record not found")
     run = runs[0]
     steps = (db.table("approval_run_steps")
-             .select("position,name,approver_role,approver_user_id,allowed_actions,status,approved_amount,decided_by,decided_at,"
+             .select("position,name,approver_role,approver_user_id,approver_project_role_id,allowed_actions,status,approved_amount,decided_by,decided_at,"
                      "due_days,due_day_type,due_on,paused_on")
              .eq("run_id", run["id"]).order("position").execute().data)
-    approver_of = [s for s in steps if _is_approver(ctx, s)]
+    approver_of = [s for s in steps if _is_approver(ctx, s, run["project_id"])]
     if run["submitted_by"] != ctx.user_id and not approver_of and not ctx.can("approvals.manage"):
         raise HTTPException(404, "Record not found")
 

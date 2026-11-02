@@ -10,16 +10,19 @@ export type SettingAdjust = (setting: SettingView, draft: unknown) => { note?: R
 /** Settings screens generated from the registry: one card per module, each
  *  setting rendered from its definition, showing where its value comes from.
  *  A newly registered setting appears here with no new screen code. */
-export function SettingsForm({ organizationId, token, modules, excludeModules = [], adjust }: {
+export function SettingsForm({ organizationId, token, modules, excludeModules = [], adjust, projectId }: {
   organizationId: string; token: string;
   /** Only these modules; all modules when omitted. */
   modules?: string[];
   excludeModules?: string[];
   adjust?: SettingAdjust;
+  /** A project's values instead of the organization's; only settings a project may set are shown. */
+  projectId?: string;
 }) {
-  const query = useSettings(token, organizationId);
+  const query = useSettings(token, organizationId, { projectId });
   const settings = (query.data ?? []).filter((s) =>
-    (!modules || modules.includes(s.module)) && !excludeModules.includes(s.module));
+    (!modules || modules.includes(s.module)) && !excludeModules.includes(s.module)
+    && (!projectId || s.allowed_levels.includes("project")));
   const groups = useMemo(() => {
     const byModule = new Map<string, SettingView[]>();
     for (const s of settings) byModule.set(s.module, [...(byModule.get(s.module) ?? []), s]);
@@ -32,7 +35,8 @@ export function SettingsForm({ organizationId, token, modules, excludeModules = 
   return (
     <>
       {groups.map(([module, items]) => (
-        <ModuleCard key={module} module={module} settings={items} organizationId={organizationId} token={token} adjust={adjust} />
+        <ModuleCard key={module} module={module} settings={items} organizationId={organizationId} token={token} adjust={adjust}
+          projectId={projectId} />
       ))}
     </>
   );
@@ -42,9 +46,10 @@ const SOURCE_LABELS: Record<SettingView["source"], string> = {
   platform: "Default", plan: "From your plan", organization: "Organization", project: "Project", contract: "Contract",
 };
 
-function ModuleCard({ module, settings, organizationId, token, adjust }: {
-  module: string; settings: SettingView[]; organizationId: string; token: string; adjust?: SettingAdjust;
+function ModuleCard({ module, settings, organizationId, token, adjust, projectId }: {
+  module: string; settings: SettingView[]; organizationId: string; token: string; adjust?: SettingAdjust; projectId?: string;
 }) {
+  const scope = projectId ? { level: "project", project_id: projectId } : {};
   const queryClient = useQueryClient();
   // Keyed on the values themselves: the settings array is new on every render.
   const signature = JSON.stringify(settings.map((s) => [s.key, s.value]));
@@ -64,14 +69,14 @@ function ModuleCard({ module, settings, organizationId, token, adjust }: {
     mutationFn: async () => {
       // One request per changed setting; stops at the first refusal.
       for (const s of changed) {
-        await api.put(`/settings/${s.key}`, { value: draft[s.key] ?? null }, { headers: authHeaders(token) });
+        await api.put(`/settings/${s.key}`, { value: draft[s.key] ?? null, ...scope }, { headers: authHeaders(token) });
       }
     },
     onSuccess: () => setSaved(true),
     onSettled: refresh,
   });
   const reset = useMutation({
-    mutationFn: async (key: string) => { await api.delete(`/settings/${key}`, { headers: authHeaders(token) }); },
+    mutationFn: async (key: string) => { await api.delete(`/settings/${key}`, { headers: authHeaders(token), params: scope }); },
     onSettled: refresh,
   });
 
