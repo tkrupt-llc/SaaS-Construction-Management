@@ -158,3 +158,13 @@ export function CenteredScreen({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/** One row of a read-only details list (<dl className="details">); empty values show "Not set". */
+export function Detail({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
+  return (
+    <div className="details-row">
+      <dt>{label}</dt>
+      <dd className={mono ? "mono" : ""}>{value || <span className="muted">Not set</span>}</dd>
+    </div>
+  );
+}

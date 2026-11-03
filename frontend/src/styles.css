@@ -252,6 +252,7 @@ code, .mono { font-family: var(--font-mono); }
 .details-row:last-child { padding-bottom: 0; border-bottom: 0; }
 .details dt { color: var(--text-tertiary); }
 .details dd { margin: 0; overflow-wrap: anywhere; color: var(--text); font-weight: 500; }
+.details dd .pre-line { white-space: pre-line; font-weight: 400; }
 
 /* ---------------------------------------------------------------------------
    Centered screens (auth, invitation, status)
@@ -642,6 +643,7 @@ code, .mono { font-family: var(--font-mono); }
 .rule-step-text { display: flex; flex-direction: column; min-width: 0; }
 .chain-step { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); }
 .chain-step-head { display: flex; align-items: center; gap: 8px; }
+.phase-name { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .chain-step-head .input { flex: 1; min-width: 0; }
 .chain-step-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .chain-step-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
