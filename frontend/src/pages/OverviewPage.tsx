@@ -1,7 +1,7 @@
 import type { Organization } from "../lib/api";
 import { MONTHS } from "../lib/format";
 import { useMembers, usePendingInvitations } from "../lib/queries";
-import { Card, Icon, PageHeader, type IconName } from "../components/ui";
+import { Card, Detail, Icon, PageHeader, type IconName } from "../components/ui";
 import type { Section } from "./Workspace";
 
 export function OverviewPage({ organization, token, canInvite, available, onNavigate }: {
@@ -92,11 +92,3 @@ function Stat({ icon, label, value }: { icon: IconName; label: string; value: st
   );
 }
 
-function Detail({ label, value, mono }: { label: string; value: string | null | undefined; mono?: boolean }) {
-  return (
-    <div className="details-row">
-      <dt>{label}</dt>
-      <dd className={mono ? "mono" : ""}>{value || <span className="muted">Not set</span>}</dd>
-    </div>
-  );
-}

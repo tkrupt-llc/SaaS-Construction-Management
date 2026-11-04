@@ -98,6 +98,26 @@ marker. Project types and project roles are per company, under Settings, Project
 setup (Manage project setup). New companies start with seven types and six roles
 (`fn_seed_project_setup`).
 
+### Cost codes
+
+Costs are recorded against three separate structures. **Cost codes** say what
+kind of cost it is (Land, Concrete); they form one company-wide tree of up to six
+levels, used by every project. **Cost types** (Labor, Materials, Equipment,
+Subcontract, Professional services, Other) say how the money is spent, and are
+optional on each record. **The work breakdown (WBS)** says which part of the
+project, for example Tower A, then Level 1; each project has its own tree of up
+to four levels. A project uses every active company code and can hide the ones
+it doesn't need (`project_hidden_cost_codes`; hiding a code hides its sub-codes).
+
+The company lists are edited under Settings, Cost codes (Manage cost codes), where
+they can also be imported from and exported to Excel or CSV
+(`fn_import_cost_codes`, which validates the whole file, then applies all rows or
+none). A project's WBS and hidden codes are edited by whoever can edit the project.
+A code, type or WBS item that is in use cannot be deleted, only turned off, and a
+code in use keeps its number. "In use" is answered by `fn_cost_code_in_use`,
+`fn_cost_type_in_use` and `fn_wbs_item_in_use`: a module that adds references to
+them (budget lines, costs, contracts, tasks) extends those functions.
+
 ### Email
 
 Code never sends email directly. It queues a row in `email_log` (a template name

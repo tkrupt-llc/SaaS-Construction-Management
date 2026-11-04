@@ -159,6 +159,19 @@ FUNCTION_CALLS = {
                                            "p_actor": c["actor"]},
     "fn_cancel_delegation": lambda c: {"p_organization_id": c["org"], "p_delegation_id": str(uuid.uuid4()),
                                        "p_actor": c["actor"]},
+    # Cost codes and cost types: blank values, unknown ids and an incomplete order are refused after the check.
+    "fn_save_cost_code": lambda c: {"p_organization_id": c["org"], "p_cost_code_id": None, "p_code": "",
+                                    "p_name": "", "p_parent_id": None, "p_is_active": True, "p_actor": c["actor"]},
+    "fn_delete_cost_code": lambda c: {"p_organization_id": c["org"], "p_cost_code_id": str(uuid.uuid4()),
+                                      "p_actor": c["actor"]},
+    "fn_save_cost_type": lambda c: {"p_organization_id": c["org"], "p_cost_type_id": None, "p_code": "",
+                                    "p_name": "", "p_is_active": True, "p_actor": c["actor"]},
+    "fn_delete_cost_type": lambda c: {"p_organization_id": c["org"], "p_cost_type_id": str(uuid.uuid4()),
+                                      "p_actor": c["actor"]},
+    "fn_reorder_cost_types": lambda c: {"p_organization_id": c["org"], "p_ids": [], "p_actor": c["actor"]},
+    # A dry run of an empty file changes nothing.
+    "fn_import_cost_codes": lambda c: {"p_organization_id": c["org"], "p_rows": [], "p_dry_run": True,
+                                       "p_actor": c["actor"]},
 }
 
 

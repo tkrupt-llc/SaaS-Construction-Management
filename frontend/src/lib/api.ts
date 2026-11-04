@@ -349,3 +349,41 @@ export type ProjectRole = {
   is_active: boolean;
   in_use: boolean;
 };
+
+/** Task 7.2: a company cost code (flat, in tree order: parent, then its children). */
+export type CostCodeRow = {
+  id: string;
+  code: string;
+  name: string;
+  parent_id: string | null;
+  level: number;
+  is_active: boolean;
+  in_use: boolean;
+};
+
+export type CostTypeRow = {
+  id: string;
+  code: string;
+  name: string;
+  sort_order: number;
+  is_active: boolean;
+  in_use: boolean;
+};
+
+export type ImportRow = { row_number: number; code: string | null; name: string | null; action: "add" | "update" | "error"; error: string | null };
+export type ImportResult = { rows: ImportRow[]; added: number; updated: number; errors: number };
+
+/** A company code as one project sees it: hidden when it or an ancestor is hidden there. */
+export type ProjectCostCodeRow = CostCodeRow & { hidden: boolean; hidden_directly: boolean };
+
+/** One item of a project's work breakdown (flat, in tree order). */
+export type WbsItemRow = {
+  id: string;
+  code: string | null;
+  name: string;
+  parent_id: string | null;
+  level: number;
+  position: number;
+  is_active: boolean;
+  in_use: boolean;
+};

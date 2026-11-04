@@ -4,13 +4,15 @@ import {
   api, authHeaders, getApiError, type Organization, type ProjectDetail, type ProjectStatus, type ProjectTeamMember,
 } from "../lib/api";
 import { useMembers, useProject, useProjectRoles, useSettings } from "../lib/queries";
-import { Avatar, Badge, Card, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
+import { Avatar, Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
+import { formatDate } from "../lib/format";
 import { SettingsForm } from "../components/SettingsForm";
 import { SidePanel } from "../components/SidePanel";
 import { ApprovalRulesList } from "./ApprovalRulesPage";
+import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 
-type Tab = "overview" | "phases" | "team" | "approvals" | "settings";
+type Tab = "overview" | "phases" | "cost_codes" | "team" | "approvals" | "settings";
 
 /** One project: its details, work phases, team, approval rules and settings. */
 export function ProjectPage({ organization, token, projectId, can, onBack }: {
@@ -39,6 +41,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "phases", label: "Phases" },
+    { id: "cost_codes", label: "Cost codes" },
     { id: "team", label: `Team (${project.team.length})` },
     ...(can("approvals.manage") ? [{ id: "approvals" as Tab, label: "Approval rules" }] : []),
     { id: "settings", label: "Settings" },
@@ -71,7 +74,9 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
         ))}
       </div>
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
-      {tab === "phases" && <PhasesTab key={project.phases.map((p) => p.id + p.name).join()} project={project} token={token} onSaved={refresh} />}
+      {tab === "phases" && <PhasesTab project={project} token={token} onSaved={refresh} />}
+      {tab === "cost_codes" && <ProjectCostCodesTab project={project} organizationId={organization.id} token={token}
+        canManageCompanyCodes={can("cost_codes.manage")} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}
       {tab === "approvals" && (
@@ -85,35 +90,72 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
 }
 
 function OverviewTab({ project, token, onSaved }: { project: ProjectDetail; token: string; onSaved: (p: ProjectDetail) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  if (editing) {
+    return <OverviewForm project={project} token={token} onCancel={() => setEditing(false)}
+      onSaved={(updated) => { setEditing(false); setSaved(true); onSaved(updated); }} />;
+  }
+  const status = PROJECT_STATUS[project.status];
+  const location = [project.address, project.city, project.state, project.zip_code].filter(Boolean).join(", ");
+  return (
+    <Card title="Project details"
+      description={saved ? <span className="text-success">Changes saved.</span> : undefined}
+      actions={project.can_edit && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setSaved(false); setEditing(true); }}>Edit</button>
+      )}>
+      <dl className="details">
+        <Detail label="Project name" value={project.name} />
+        <Detail label="Status" value={<StatusChip tone={status.tone}>{status.label}</StatusChip>} />
+        <Detail label="Project type" value={project.type_name} />
+        <Detail label="Current phase" value={project.phase_name} />
+        <Detail label="Client" value={project.client_name} />
+        <Detail label="General contractor" value={project.general_contractor_name} />
+        <Detail label="Construction manager" value={project.construction_manager_name} />
+        <Detail label="Start date" value={project.start_date && formatDay(project.start_date)} />
+        <Detail label="Estimated end date" value={project.estimated_end_date && formatDay(project.estimated_end_date)} />
+        <Detail label="Location" value={location} />
+        <Detail label="Description" value={project.description && <span className="pre-line">{project.description}</span>} />
+      </dl>
+    </Card>
+  );
+}
+
+/** A date-only value ("2026-11-11"), read as a local day so it does not shift a day west of UTC. */
+function formatDay(day: string): string {
+  return formatDate(`${day}T00:00:00`);
+}
+
+function OverviewForm({ project, token, onCancel, onSaved }: {
+  project: ProjectDetail; token: string; onCancel: () => void; onSaved: (p: ProjectDetail) => void;
+}) {
   const [name, setName] = useState(project.name);
   const [status, setStatus] = useState<ProjectStatus>(project.status);
   const [fields, setFields] = useState<ProjectFieldDraft>(fieldsOf(project));
-  const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: async () => (await api.patch<ProjectDetail>(`/projects/${project.id}`, {
       name: name.trim(), status, ...fieldsPayload(fields),
     }, { headers: authHeaders(token) })).data,
-    onSuccess: (updated) => { setSaved(true); onSaved(updated); },
+    onSuccess: onSaved,
   });
 
   return (
-    <form onSubmit={(event: FormEvent) => { event.preventDefault(); setSaved(false); save.mutate(); }}>
-      <Card title="Project details"
-        description={project.can_edit ? undefined : "Only someone who manages the project can change these."}
-        footer={project.can_edit && (
+    <form onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+      <Card title="Edit project details"
+        footer={(
           <>
             <div className="card-footer-status">
               {save.isError && <span className="text-danger">{getApiError(save.error)}</span>}
-              {saved && !save.isPending && <span className="text-success">Changes saved.</span>}
             </div>
+            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={save.isPending}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={save.isPending || !name.trim()}>
               {save.isPending ? <><Spinner />Saving…</> : "Save changes"}
             </button>
           </>
         )}>
-        <fieldset className="stack" disabled={!project.can_edit || save.isPending}>
+        <fieldset className="stack" disabled={save.isPending}>
           <div className="form-grid">
-            <Field label="Project name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255} required />
+            <Field label="Project name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255} required autoFocus />
             <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}>
               {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS[s].label}</option>)}
             </SelectField>
@@ -132,16 +174,53 @@ type DraftPhase = { key: number; id?: string; name: string };
 
 /** The project's own work phases, in order, and which one it is in now. */
 function PhasesTab({ project, token, onSaved }: { project: ProjectDetail; token: string; onSaved: (p: ProjectDetail) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const setCurrent = useMutation({
+    mutationFn: async (phaseId: string) => (await api.patch<ProjectDetail>(`/projects/${project.id}`, {
+      current_phase_id: phaseId,
+    }, { headers: authHeaders(token) })).data,
+    onSuccess: onSaved,
+  });
+  if (editing) {
+    return <PhasesForm project={project} token={token} onCancel={() => setEditing(false)}
+      onSaved={(updated) => { setEditing(false); setSaved(true); onSaved(updated); }} />;
+  }
+  return (
+    <Card title="Work phases"
+      description={saved ? <span className="text-success">Phases saved.</span>
+        : "Budgets, bid packages, milestones and tasks are grouped under these. Progress itself is the status."}
+      actions={project.can_edit && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setSaved(false); setEditing(true); }}>Edit</button>
+      )}>
+      <ol className="rule-steps">
+        {project.phases.map((phase, index) => {
+          const isCurrent = phase.id === project.current_phase_id;
+          return (
+            <li key={phase.id} className="chain-step-head">
+              <span className="rule-step-number">{index + 1}</span>
+              <span className="phase-name">{phase.name}</span>
+              {isCurrent && <Badge tone="primary">Current</Badge>}
+              {!isCurrent && project.can_edit && (
+                <button type="button" className="btn btn-ghost btn-sm" disabled={setCurrent.isPending}
+                  onClick={() => { setSaved(false); setCurrent.mutate(phase.id); }}>Make current</button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {setCurrent.isError && <Notice>{getApiError(setCurrent.error)}</Notice>}
+    </Card>
+  );
+}
+
+function PhasesForm({ project, token, onCancel, onSaved }: {
+  project: ProjectDetail; token: string; onCancel: () => void; onSaved: (p: ProjectDetail) => void;
+}) {
   const [phases, setPhases] = useState<DraftPhase[]>(() => project.phases.map((p) => ({ key: nextPhaseKey++, id: p.id, name: p.name })));
   const save = useMutation({
     mutationFn: async () => (await api.put<ProjectDetail>(`/projects/${project.id}/phases`, {
       phases: phases.map((p) => ({ id: p.id, name: p.name.trim() })),
-    }, { headers: authHeaders(token) })).data,
-    onSuccess: onSaved,
-  });
-  const setCurrent = useMutation({
-    mutationFn: async (phaseId: string) => (await api.patch<ProjectDetail>(`/projects/${project.id}`, {
-      current_phase_id: phaseId || null,
     }, { headers: authHeaders(token) })).data,
     onSuccess: onSaved,
   });
@@ -151,67 +230,49 @@ function PhasesTab({ project, token, onSaved }: { project: ProjectDetail; token:
     setPhases(next);
   };
   const changed = JSON.stringify(phases.map((p) => [p.id, p.name])) !== JSON.stringify(project.phases.map((p) => [p.id, p.name]));
-  const editable = project.can_edit;
 
   return (
-    <div className="stack-lg">
-      <Card title="Current phase" description="Where the project mainly is now. Progress itself is the status.">
-        <SelectField label="Current phase" value={project.current_phase_id ?? ""} disabled={!editable || setCurrent.isPending}
-          onChange={(e) => setCurrent.mutate(e.target.value)}>
-          <option value="">Not set</option>
-          {project.phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </SelectField>
-        {setCurrent.isError && <Notice>{getApiError(setCurrent.error)}</Notice>}
+    <form onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+      <Card title="Edit work phases"
+        description="They started from the project type; changing them here changes only this project."
+        footer={(
+          <>
+            <div className="card-footer-status">{save.isError && <span className="text-danger">{getApiError(save.error)}</span>}</div>
+            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={save.isPending}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={!changed || save.isPending || phases.some((p) => !p.name.trim())}>
+              {save.isPending ? <><Spinner />Saving…</> : "Save phases"}
+            </button>
+          </>
+        )}>
+        <fieldset className="stack" disabled={save.isPending}>
+          <ol className="rule-steps">
+            {phases.map((phase, index) => {
+              const isCurrent = !!phase.id && phase.id === project.current_phase_id;
+              return (
+                <li key={phase.key} className="chain-step-head">
+                  <span className="rule-step-number">{index + 1}</span>
+                  <input className="input" aria-label={`Phase ${index + 1} name`} value={phase.name} maxLength={100} required
+                    onChange={(e) => setPhases(phases.map((p) => (p.key === phase.key ? { ...p, name: e.target.value } : p)))} />
+                  {isCurrent && <Badge tone="primary">Current</Badge>}
+                  <button type="button" className="icon-btn" aria-label="Move up" title="Move up" disabled={index === 0}
+                    onClick={() => move(index, -1)}><span aria-hidden="true">↑</span></button>
+                  <button type="button" className="icon-btn" aria-label="Move down" title="Move down"
+                    disabled={index === phases.length - 1} onClick={() => move(index, 1)}><span aria-hidden="true">↓</span></button>
+                  <button type="button" className="icon-btn" aria-label="Remove phase"
+                    title={isCurrent ? "Make another phase current first" : "Remove phase"}
+                    disabled={isCurrent || phases.length === 1}
+                    onClick={() => setPhases(phases.filter((p) => p.key !== phase.key))}><Icon name="x" size={14} /></button>
+                </li>
+              );
+            })}
+          </ol>
+          {phases.length < 30 && (
+            <button type="button" className="btn btn-ghost chain-add"
+              onClick={() => setPhases([...phases, { key: nextPhaseKey++, name: "" }])}><Icon name="plus" size={16} />Add phase</button>
+          )}
+        </fieldset>
       </Card>
-      <form onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
-        <Card title="Work phases"
-          description="Budgets, bid packages, milestones and tasks are grouped under these. They started from the project type; changing them here changes only this project."
-          footer={editable && (
-            <>
-              <div className="card-footer-status">{save.isError && <span className="text-danger">{getApiError(save.error)}</span>}</div>
-              {changed && (
-                <button type="button" className="btn btn-ghost" disabled={save.isPending}
-                  onClick={() => setPhases(project.phases.map((p) => ({ key: nextPhaseKey++, id: p.id, name: p.name })))}>Discard</button>
-              )}
-              <button type="submit" className="btn btn-primary" disabled={!changed || save.isPending || phases.some((p) => !p.name.trim())}>
-                {save.isPending ? <><Spinner />Saving…</> : "Save phases"}
-              </button>
-            </>
-          )}>
-          <fieldset className="stack" disabled={!editable || save.isPending}>
-            <ol className="rule-steps">
-              {phases.map((phase, index) => {
-                const isCurrent = !!phase.id && phase.id === project.current_phase_id;
-                return (
-                  <li key={phase.key} className="chain-step-head">
-                    <span className="rule-step-number">{index + 1}</span>
-                    <input className="input" aria-label={`Phase ${index + 1} name`} value={phase.name} maxLength={100} required
-                      onChange={(e) => setPhases(phases.map((p) => (p.key === phase.key ? { ...p, name: e.target.value } : p)))} />
-                    {isCurrent && <Badge tone="primary">Current</Badge>}
-                    {editable && (
-                      <>
-                        <button type="button" className="icon-btn" aria-label="Move up" title="Move up" disabled={index === 0}
-                          onClick={() => move(index, -1)}><span aria-hidden="true">↑</span></button>
-                        <button type="button" className="icon-btn" aria-label="Move down" title="Move down"
-                          disabled={index === phases.length - 1} onClick={() => move(index, 1)}><span aria-hidden="true">↓</span></button>
-                        <button type="button" className="icon-btn" aria-label="Remove phase"
-                          title={isCurrent ? "Choose another current phase first" : "Remove phase"}
-                          disabled={isCurrent || phases.length === 1}
-                          onClick={() => setPhases(phases.filter((p) => p.key !== phase.key))}><Icon name="x" size={14} /></button>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-            {editable && phases.length < 30 && (
-              <button type="button" className="btn btn-ghost chain-add"
-                onClick={() => setPhases([...phases, { key: nextPhaseKey++, name: "" }])}><Icon name="plus" size={16} />Add phase</button>
-            )}
-          </fieldset>
-        </Card>
-      </form>
-    </div>
+    </form>
   );
 }
 
