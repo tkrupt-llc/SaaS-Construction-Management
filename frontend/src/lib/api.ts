@@ -361,6 +361,20 @@ export type CostCodeRow = {
   in_use: boolean;
 };
 
+export type TaxCodeRow = {
+  id: string;
+  name: string;
+  rate: number;
+  is_default: boolean;
+  is_active: boolean;
+  in_use: boolean;
+};
+
+export type ProjectTax = {
+  tax_code_id: string | null;
+  effective: { id: string; name: string; rate: number };
+};
+
 export type CostTypeRow = {
   id: string;
   code: string;
