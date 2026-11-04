@@ -13,7 +13,7 @@ from .db import get_service_client
 from .context import Context
 from .email.worker import run_forever as run_email_worker
 from .permissions import require_member
-from .routers import approvals, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security
+from .routers import approvals, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security, tax
 from .routers import settings as settings_routes
 
 
@@ -34,6 +34,7 @@ app.include_router(project_setup.router)
 app.include_router(projects.router)
 app.include_router(cost_codes.router)
 app.include_router(project_cost_codes.router)
+app.include_router(tax.router)
 app.include_router(organizations.router)
 app.include_router(invitations.router)
 app.include_router(roles.router)

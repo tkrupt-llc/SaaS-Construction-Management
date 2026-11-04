@@ -169,6 +169,11 @@ FUNCTION_CALLS = {
     "fn_delete_cost_type": lambda c: {"p_organization_id": c["org"], "p_cost_type_id": str(uuid.uuid4()),
                                       "p_actor": c["actor"]},
     "fn_reorder_cost_types": lambda c: {"p_organization_id": c["org"], "p_ids": [], "p_actor": c["actor"]},
+    # Tax codes: a blank name and an unknown id are refused after the check.
+    "fn_save_tax_code": lambda c: {"p_organization_id": c["org"], "p_tax_code_id": None, "p_name": "",
+                                   "p_rate": 0, "p_is_active": True, "p_is_default": False, "p_actor": c["actor"]},
+    "fn_delete_tax_code": lambda c: {"p_organization_id": c["org"], "p_tax_code_id": str(uuid.uuid4()),
+                                     "p_actor": c["actor"]},
     # A dry run of an empty file changes nothing.
     "fn_import_cost_codes": lambda c: {"p_organization_id": c["org"], "p_rows": [], "p_dry_run": True,
                                        "p_actor": c["actor"]},

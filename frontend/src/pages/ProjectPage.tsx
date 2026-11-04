@@ -3,13 +3,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api, authHeaders, getApiError, type Organization, type ProjectDetail, type ProjectStatus, type ProjectTeamMember,
 } from "../lib/api";
-import { useMembers, useProject, useProjectRoles, useSettings } from "../lib/queries";
+import { useMembers, useProject, useProjectRoles, useProjectTax, useSettings, useTaxCodes } from "../lib/queries";
 import { Avatar, Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
 import { formatDate } from "../lib/format";
 import { SettingsForm } from "../components/SettingsForm";
 import { SidePanel } from "../components/SidePanel";
 import { ApprovalRulesList } from "./ApprovalRulesPage";
 import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
+import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 
 type Tab = "overview" | "phases" | "cost_codes" | "team" | "approvals" | "settings";
@@ -84,7 +85,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
           <ApprovalRulesList organization={organization} token={token} canViewMembers={can("members.view")} projectId={project.id} />
         </div>
       )}
-      {tab === "settings" && <ProjectSettings organization={organization} token={token} projectId={project.id} />}
+      {tab === "settings" && <ProjectSettings organization={organization} token={token} projectId={project.id} canEdit={project.can_edit} />}
     </>
   );
 }
@@ -399,14 +400,53 @@ function TeamMemberPanel({ open, member, project, organization, token, canViewMe
   );
 }
 
-function ProjectSettings({ organization, token, projectId }: { organization: Organization; token: string; projectId: string }) {
+function ProjectSettings({ organization, token, projectId, canEdit }: {
+  organization: Organization; token: string; projectId: string; canEdit: boolean;
+}) {
   const settings = useSettings(token, organization.id, { projectId });
   const any = (settings.data ?? []).some((s) => s.allowed_levels.includes("project"));
-  if (settings.isLoading) return <div className="inline-loading"><Spinner />Loading settings…</div>;
-  if (!any) return <EmptyState title="No settings can be changed per project yet" />;
   return (
     <div className="stack-lg">
-      <SettingsForm organizationId={organization.id} token={token} projectId={projectId} />
+      <ProjectTaxCard organizationId={organization.id} token={token} projectId={projectId} canEdit={canEdit} />
+      {any && <SettingsForm organizationId={organization.id} token={token} projectId={projectId} />}
     </div>
+  );
+}
+
+/** The project's tax code (Task 7.3): the company default, or one it picks. */
+function ProjectTaxCard({ organizationId, token, projectId, canEdit }: {
+  organizationId: string; token: string; projectId: string; canEdit: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const tax = useProjectTax(token, organizationId, projectId);
+  const codes = useTaxCodes(token, organizationId);
+  const save = useMutation({
+    mutationFn: async (taxCodeId: string | null) => {
+      await api.put(`/projects/${projectId}/tax`, { tax_code_id: taxCodeId }, { headers: authHeaders(token) });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["project-tax", organizationId, projectId] });
+      queryClient.invalidateQueries({ queryKey: ["tax-codes", organizationId] });
+    },
+  });
+  const fallback = codes.data?.find((c) => c.is_default);
+
+  return (
+    <Card title="Tax" description="Budgets, contracts and invoices on this project will start from this code.">
+      {(tax.isLoading || codes.isLoading) && <div className="inline-loading"><Spinner />Loading…</div>}
+      {(tax.error ?? codes.error) && <Notice>{getApiError(tax.error ?? codes.error)}</Notice>}
+      {tax.data && codes.data && (canEdit ? (
+        <SelectField label="Tax code" value={tax.data.tax_code_id ?? ""} disabled={save.isPending}
+          onChange={(e) => save.mutate(e.target.value || null)}>
+          <option value="">Company default{fallback ? ` (${fallback.name}, ${formatRate(fallback.rate)})` : ""}</option>
+          {codes.data.filter((c) => c.is_active || c.id === tax.data.tax_code_id).map((c) => (
+            <option key={c.id} value={c.id}>{c.name} ({formatRate(c.rate)})</option>
+          ))}
+        </SelectField>
+      ) : (
+        <dl className="details"><Detail label="Tax code" value={`${tax.data.effective.name} (${formatRate(tax.data.effective.rate)})`} /></dl>
+      ))}
+      {save.isError && <Notice>{getApiError(save.error)}</Notice>}
+    </Card>
   );
 }
