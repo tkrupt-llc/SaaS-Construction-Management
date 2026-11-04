@@ -671,3 +671,8 @@ code, .mono { font-family: var(--font-mono); }
 .team-row .person-text { flex: 1; min-width: 0; }
 .team-roles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Task 7.2: cost code and work breakdown trees */
+.code-tree .team-row { gap: 8px; }
+.tree-toggle { width: 32px; flex: 0 0 32px; }
+.code-num { font-variant-numeric: tabular-nums; color: var(--text-tertiary); font-weight: 500; min-width: 48px; }

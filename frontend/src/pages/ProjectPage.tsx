@@ -9,9 +9,10 @@ import { formatDate } from "../lib/format";
 import { SettingsForm } from "../components/SettingsForm";
 import { SidePanel } from "../components/SidePanel";
 import { ApprovalRulesList } from "./ApprovalRulesPage";
+import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 
-type Tab = "overview" | "phases" | "team" | "approvals" | "settings";
+type Tab = "overview" | "phases" | "cost_codes" | "team" | "approvals" | "settings";
 
 /** One project: its details, work phases, team, approval rules and settings. */
 export function ProjectPage({ organization, token, projectId, can, onBack }: {
@@ -40,6 +41,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "phases", label: "Phases" },
+    { id: "cost_codes", label: "Cost codes" },
     { id: "team", label: `Team (${project.team.length})` },
     ...(can("approvals.manage") ? [{ id: "approvals" as Tab, label: "Approval rules" }] : []),
     { id: "settings", label: "Settings" },
@@ -73,6 +75,8 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
       </div>
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
       {tab === "phases" && <PhasesTab project={project} token={token} onSaved={refresh} />}
+      {tab === "cost_codes" && <ProjectCostCodesTab project={project} organizationId={organization.id} token={token}
+        canManageCompanyCodes={can("cost_codes.manage")} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}
       {tab === "approvals" && (

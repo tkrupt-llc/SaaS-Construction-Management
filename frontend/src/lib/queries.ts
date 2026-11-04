@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  api, authHeaders,
-  type AppNotification, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role,
-  type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView,
+  api, authHeaders, type AppNotification, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role, type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView, type CostCodeRow, type CostTypeRow, type ProjectCostCodeRow, type WbsItemRow,
 } from "./api";
 import { supabase } from "./supabase";
 
@@ -185,5 +183,36 @@ export function useProjectRoles(token: string, organizationId: string, enabled =
     queryKey: ["project-roles", organizationId],
     enabled,
     queryFn: async () => (await api.get<ProjectRole[]>("/projects/setup/roles", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useCostCodes(token: string, organizationId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["cost-codes", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<CostCodeRow[]>("/cost-codes", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useCostTypes(token: string, organizationId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["cost-types", organizationId],
+    enabled,
+    queryFn: async () => (await api.get<CostTypeRow[]>("/cost-types", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useProjectCostCodes(token: string, organizationId: string, projectId: string) {
+  return useQuery({
+    queryKey: ["project-cost-codes", organizationId, projectId],
+    queryFn: async () => (await api.get<ProjectCostCodeRow[]>(`/projects/${projectId}/cost-codes`,
+      { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useProjectWbs(token: string, organizationId: string, projectId: string) {
+  return useQuery({
+    queryKey: ["project-wbs", organizationId, projectId],
+    queryFn: async () => (await api.get<WbsItemRow[]>(`/projects/${projectId}/wbs`, { headers: authHeaders(token) })).data,
   });
 }
