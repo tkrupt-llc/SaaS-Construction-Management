@@ -75,7 +75,12 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
         ))}
       </div>
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
-      {tab === "phases" && <PhasesTab project={project} token={token} onSaved={refresh} />}
+      {tab === "phases" && (
+        <div className="stack-lg">
+          <PhasesTab project={project} token={token} onSaved={refresh} />
+          <ProjectCostCodesTab part="work" project={project} organizationId={organization.id} token={token} />
+        </div>
+      )}
       {tab === "budget" && <ProjectBudgetTab project={project} organization={organization} token={token} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}
@@ -407,7 +412,7 @@ function ProjectSettings({ organization, token, project, canManageCompanyCodes, 
   return (
     <div className="stack-lg">
       <ProjectTaxCard organizationId={organization.id} token={token} projectId={projectId} canEdit={project.can_edit} />
-      <ProjectCostCodesTab project={project} organizationId={organization.id} token={token} canManageCompanyCodes={canManageCompanyCodes} />
+      <ProjectCostCodesTab part="codes" project={project} organizationId={organization.id} token={token} canManageCompanyCodes={canManageCompanyCodes} />
       {any &&<SettingsForm organizationId={organization.id} token={token} projectId={projectId} />}
       {canManageApprovals && (
         <ApprovalRulesList organization={organization} token={token} canViewMembers={canViewMembers} projectId={projectId} />
