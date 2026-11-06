@@ -361,6 +361,56 @@ export type CostCodeRow = {
   in_use: boolean;
 };
 
+export type BudgetLine = {
+  id: string;
+  cost_code_id: string;
+  cost_code: string;
+  cost_code_name: string;
+  top_code: string;
+  top_name: string;
+  phase_id: string | null;
+  phase_name: string | null;
+  wbs_item_id: string | null;
+  wbs_name: string | null;
+  cost_type_id: string | null;
+  cost_type_name: string | null;
+  description: string | null;
+  original_amount: number;
+  adjustments_total: number;
+  revised_amount: number;
+  committed_cost: number;
+  reserved_budget: number;
+  approved_cost: number;
+  paid_cost: number;
+  uncommitted_budget: number;
+  forecast_at_completion: number;
+  forecast_variance: number;
+};
+
+export type BudgetDetail = {
+  budget: {
+    id: string;
+    status: "draft" | "approved";
+    in_review: boolean;
+    run_id: string | null;
+    approved_by: string | null;
+    approved_at: string | null;
+    currency: string | null;
+  } | null;
+  lines: BudgetLine[];
+  totals: { budget: number; committed: number; paid: number; forecast: number; remaining: number; variance: number } | null;
+  can_edit: boolean;
+};
+
+export type BudgetHealthRow = {
+  project_id: string;
+  project_name: string;
+  budget: number;
+  committed: number;
+  percent_committed: number;
+  over_budget: boolean;
+};
+
 export type TaxCodeRow = {
   id: string;
   name: string;

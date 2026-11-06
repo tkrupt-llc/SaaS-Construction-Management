@@ -9,13 +9,14 @@ import { formatDate } from "../lib/format";
 import { SettingsForm } from "../components/SettingsForm";
 import { SidePanel } from "../components/SidePanel";
 import { ApprovalRulesList } from "./ApprovalRulesPage";
+import { ProjectBudgetTab } from "./ProjectBudgetTab";
 import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
 import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 
-type Tab = "overview" | "phases" | "cost_codes" | "team" | "approvals" | "settings";
+type Tab = "overview" | "phases" | "budget" | "team" | "settings";
 
-/** One project: its details, work phases, team, approval rules and settings. */
+/** One project: its details, work phases, budget, team and settings. */
 export function ProjectPage({ organization, token, projectId, can, onBack }: {
   organization: Organization; token: string; projectId: string; can: (permission: string) => boolean; onBack: () => void;
 }) {
@@ -42,9 +43,8 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "phases", label: "Phases" },
-    { id: "cost_codes", label: "Cost codes" },
+    { id: "budget", label: "Budget" },
     { id: "team", label: `Team (${project.team.length})` },
-    ...(can("approvals.manage") ? [{ id: "approvals" as Tab, label: "Approval rules" }] : []),
     { id: "settings", label: "Settings" },
   ];
   const status = PROJECT_STATUS[project.status];
@@ -76,16 +76,13 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
       </div>
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
       {tab === "phases" && <PhasesTab project={project} token={token} onSaved={refresh} />}
-      {tab === "cost_codes" && <ProjectCostCodesTab project={project} organizationId={organization.id} token={token}
-        canManageCompanyCodes={can("cost_codes.manage")} />}
+      {tab === "budget" && <ProjectBudgetTab project={project} organization={organization} token={token} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}
-      {tab === "approvals" && (
-        <div className="stack-lg">
-          <ApprovalRulesList organization={organization} token={token} canViewMembers={can("members.view")} projectId={project.id} />
-        </div>
+      {tab === "settings" && (
+        <ProjectSettings organization={organization} token={token} project={project} canManageCompanyCodes={can("cost_codes.manage")}
+          canManageApprovals={can("approvals.manage")} canViewMembers={can("members.view")} />
       )}
-      {tab === "settings" && <ProjectSettings organization={organization} token={token} projectId={project.id} canEdit={project.can_edit} />}
     </>
   );
 }
@@ -400,15 +397,21 @@ function TeamMemberPanel({ open, member, project, organization, token, canViewMe
   );
 }
 
-function ProjectSettings({ organization, token, projectId, canEdit }: {
-  organization: Organization; token: string; projectId: string; canEdit: boolean;
+function ProjectSettings({ organization, token, project, canManageCompanyCodes, canManageApprovals, canViewMembers }: {
+  organization: Organization; token: string; project: ProjectDetail; canManageCompanyCodes: boolean; canManageApprovals: boolean;
+  canViewMembers: boolean;
 }) {
+  const projectId = project.id;
   const settings = useSettings(token, organization.id, { projectId });
   const any = (settings.data ?? []).some((s) => s.allowed_levels.includes("project"));
   return (
     <div className="stack-lg">
-      <ProjectTaxCard organizationId={organization.id} token={token} projectId={projectId} canEdit={canEdit} />
-      {any && <SettingsForm organizationId={organization.id} token={token} projectId={projectId} />}
+      <ProjectTaxCard organizationId={organization.id} token={token} projectId={projectId} canEdit={project.can_edit} />
+      <ProjectCostCodesTab project={project} organizationId={organization.id} token={token} canManageCompanyCodes={canManageCompanyCodes} />
+      {any &&<SettingsForm organizationId={organization.id} token={token} projectId={projectId} />}
+      {canManageApprovals && (
+        <ApprovalRulesList organization={organization} token={token} canViewMembers={canViewMembers} projectId={projectId} />
+      )}
     </div>
   );
 }

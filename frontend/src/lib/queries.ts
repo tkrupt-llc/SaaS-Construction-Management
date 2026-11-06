@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  api, authHeaders, type AppNotification, type ProjectTax, type TaxCodeRow, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role, type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView, type CostCodeRow, type CostTypeRow, type ProjectCostCodeRow, type WbsItemRow,
+  api, authHeaders, type AppNotification, type BudgetDetail, type BudgetHealthRow, type ProjectTax, type TaxCodeRow, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role, type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView, type CostCodeRow, type CostTypeRow, type ProjectCostCodeRow, type WbsItemRow,
 } from "./api";
 import { supabase } from "./supabase";
 
@@ -199,6 +199,20 @@ export function useCostTypes(token: string, organizationId: string, enabled = tr
     queryKey: ["cost-types", organizationId],
     enabled,
     queryFn: async () => (await api.get<CostTypeRow[]>("/cost-types", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useProjectBudget(token: string, organizationId: string, projectId: string) {
+  return useQuery({
+    queryKey: ["project-budget", organizationId, projectId],
+    queryFn: async () => (await api.get<BudgetDetail>(`/projects/${projectId}/budget`, { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useBudgetHealth(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["budget-health", organizationId],
+    queryFn: async () => (await api.get<BudgetHealthRow[]>("/budget-health", { headers: authHeaders(token) })).data,
   });
 }
 

@@ -676,3 +676,17 @@ code, .mono { font-family: var(--font-mono); }
 .code-tree .team-row { gap: 8px; }
 .tree-toggle { width: 32px; flex: 0 0 32px; }
 .code-num { font-variant-numeric: tabular-nums; color: var(--text-tertiary); font-weight: 500; min-width: 48px; }
+
+/* Budget tab (Task 7.5) */
+.table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table .num-negative { color: var(--danger, #b42318); }
+.budget-group td { background: var(--surface-subtle); font-weight: 600; }
+.table td.budget-line { padding-left: 36px; }
+.budget-total td { border-top: 2px solid var(--border); font-weight: 600; padding: 12px 20px; }
+.cell-sub { display: block; color: var(--text-tertiary); font-size: 13px; }
+.center-row { display: flex; justify-content: center; }
+.btn-row { display: inline-flex; gap: 8px; }
+.budget-pick { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.budget-pick li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.budget-pick-name { min-width: 0; font-size: 14px; }
+.budget-pick-amount { flex: 0 0 130px; width: 130px; text-align: right; }

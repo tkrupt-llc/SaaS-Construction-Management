@@ -1,8 +1,29 @@
 import type { Organization } from "../lib/api";
-import { MONTHS } from "../lib/format";
-import { useMembers, usePendingInvitations } from "../lib/queries";
-import { Card, Detail, Icon, PageHeader, type IconName } from "../components/ui";
+import { MONTHS, formatMoney } from "../lib/format";
+import { useBudgetHealth, useMembers, usePendingInvitations } from "../lib/queries";
+import { Card, Detail, Icon, PageHeader, StatusChip, type IconName } from "../components/ui";
 import type { Section } from "./Workspace";
+
+/** Approved budgets on the projects this person can see (Task 7.5). */
+function BudgetHealthCard({ organization, token }: { organization: Organization; token: string }) {
+  const health = useBudgetHealth(token, organization.id);
+  if (!health.data?.length) return null;
+  return (
+    <Card title="Budget health" flush description="Approved budgets on your projects.">
+      <ul className="team-list">
+        {health.data.map((p) => (
+          <li key={p.project_id} className="team-row">
+            <div className="person-text">
+              <span className="cell-title">{p.project_name}{p.over_budget && <StatusChip tone="red">Over budget</StatusChip>}</span>
+              <span className="cell-sub">{p.percent_committed}% committed</span>
+            </div>
+            <span className="team-roles">{formatMoney(p.budget, organization.currency)}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
 
 export function OverviewPage({ organization, token, canInvite, available, onNavigate }: {
   organization: Organization; token: string; canInvite: boolean;
@@ -41,6 +62,8 @@ export function OverviewPage({ organization, token, canInvite, available, onNavi
         {canInvite && <Stat icon="mail" label="Pending invitations" value={pendingCount ?? "—"} />}
         <Stat icon="shield" label="Your role" value={organization.membership.role_name} />
       </div>
+
+      <BudgetHealthCard organization={organization} token={token} />
 
       <div className="grid-2">
         <Card title="Get started" description={`${completed} of ${steps.length} complete`}>

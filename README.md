@@ -118,6 +118,17 @@ code in use keeps its number. "In use" is answered by `fn_cost_code_in_use`,
 `fn_cost_type_in_use` and `fn_wbs_item_in_use`: a module that adds references to
 them (budget lines, costs, contracts, tasks) extends those functions.
 
+### Budgets
+
+Each project has one budget, on its Budget tab. A line needs a cost code and may add
+a phase, work breakdown item and cost type; the same combination can't repeat.
+Whoever can edit the project builds a draft and submits it, which starts the `budget`
+approval process (`fn_submit_budget`). Its finish hook approves the budget, which
+freezes the original amounts and shows it to the project team; a rejected or
+withdrawn request leaves a draft. Figures come from `v_budget_line_status`, and later
+phases fill committed and paid. Line details are protected through
+`fn_cost_type_in_use` and `fn_wbs_item_in_use`, and a phase on a line can't be removed.
+
 ### Tax codes
 
 A company keeps a list of tax codes under Settings, Organization (Manage organization),
