@@ -7,7 +7,8 @@ from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
 from ..permissions import require_member, require_visible_project
-from ..schemas.budgets import BudgetLinesIn, BudgetLineUpdate
+from ..schemas.budgets import (BudgetChangeIn, BudgetForecastIn, BudgetLineContingencyIn, BudgetLinesIn,
+                               BudgetLineUpdate)
 
 # Task 7.5: project budgets. Whoever can edit the project builds and submits a
 # draft (checked in the database functions); the team reads it once approved.
@@ -61,6 +62,44 @@ def update_budget_line(project_id: UUID, line_id: UUID, body: BudgetLineUpdate, 
 def delete_budget_line(project_id: UUID, line_id: UUID, ctx: Context = Depends(require_member)):
     _rpc("fn_delete_budget_line", _params(ctx, project_id, p_line_id=str(line_id)))
     return Response(status_code=204)
+
+
+@router.put("/projects/{project_id}/budget/lines/{line_id}/forecast")
+def set_budget_forecast(project_id: UUID, line_id: UUID, body: BudgetForecastIn, ctx: Context = Depends(require_member)):
+    """Set the expected remaining cost on a line of an approved budget, or clear it."""
+    _rpc("fn_set_budget_forecast", _params(ctx, project_id, p_line_id=str(line_id),
+                                           p_amount=None if body.amount is None else str(body.amount), p_note=body.note))
+    return _detail(ctx, project_id)
+
+
+@router.put("/projects/{project_id}/budget/lines/{line_id}/contingency")
+def set_budget_line_contingency(project_id: UUID, line_id: UUID, body: BudgetLineContingencyIn,
+                                ctx: Context = Depends(require_member)):
+    _rpc("fn_set_budget_line_contingency", _params(ctx, project_id, p_line_id=str(line_id),
+                                                   p_is_contingency=body.is_contingency))
+    return _detail(ctx, project_id)
+
+
+def _changes(ctx: Context, project_id: UUID) -> list:
+    rows = _rpc("fn_budget_changes", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id)})
+    return [{**row, "mine": row["requested_by"] == ctx.user_id} for row in rows]
+
+
+@router.get("/projects/{project_id}/budget/changes")
+def list_budget_changes(project_id: UUID, ctx: Context = Depends(require_member)):
+    """Change requests on this project's budget, newest first."""
+    require_visible_project(ctx, project_id)
+    return _changes(ctx, project_id)
+
+
+@router.post("/projects/{project_id}/budget/changes", status_code=201)
+def request_budget_change(project_id: UUID, body: BudgetChangeIn, ctx: Context = Depends(require_member)):
+    """Ask for a change to the approved budget. Decisions use the usual approval routes."""
+    _rpc("fn_request_budget_change", _params(
+        ctx, project_id, p_to_line_id=str(body.to_line_id), p_funding=body.funding,
+        p_from_line_id=str(body.from_line_id) if body.from_line_id else None, p_amount=str(body.amount),
+        p_title=body.title, p_reason=body.reason, p_source=body.source, p_schedule_days=body.schedule_days))
+    return _changes(ctx, project_id)
 
 
 @router.post("/projects/{project_id}/budget/submit")

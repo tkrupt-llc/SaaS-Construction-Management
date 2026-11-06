@@ -129,6 +129,16 @@ withdrawn request leaves a draft. Figures come from `v_budget_line_status`, and 
 phases fill committed and paid. Line details are protected through
 `fn_cost_type_in_use` and `fn_wbs_item_in_use`, and a phase on a line can't be removed.
 
+On an approved budget, a project editor can enter the expected remaining cost on a line
+(`fn_set_budget_forecast`). It moves Forecast and Variance but not the approved budget,
+and clearing it returns the line to the automatic figure. Each change is kept in
+`audit_log`. There is no separate ledger table: figures come from the source records.
+
+An approved budget changes through a change request on the Budget tab
+(`fn_request_budget_change`, process `budget_change`). One request adds an amount to a
+line, funded from another line, a line marked as contingency, or additional funding.
+Approval writes `budget_adjustments`; only additional funding raises the project total.
+
 ### Tax codes
 
 A company keeps a list of tax codes under Settings, Organization (Manage organization),

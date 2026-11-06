@@ -385,6 +385,29 @@ export type BudgetLine = {
   uncommitted_budget: number;
   forecast_at_completion: number;
   forecast_variance: number;
+  forecast_uncommitted: number | null;
+  forecast_note: string | null;
+  forecast_updated_at: string | null;
+  forecast_updated_by_name: string | null;
+  is_contingency: boolean;
+};
+
+export type BudgetChange = {
+  id: string;
+  number: number;
+  title: string;
+  reason: string;
+  source: "client_instruction" | "variation" | "site_change";
+  amount: number;
+  schedule_days: number;
+  funding: "line" | "contingency" | "additional";
+  status: "in_review" | "approved" | "rejected" | "withdrawn";
+  run_id: string | null;
+  mine: boolean;
+  requested_by_name: string;
+  created_at: string;
+  to_line: { id: string; label: string };
+  from_line: { id: string; label: string } | null;
 };
 
 export type BudgetDetail = {
@@ -398,7 +421,7 @@ export type BudgetDetail = {
     currency: string | null;
   } | null;
   lines: BudgetLine[];
-  totals: { budget: number; committed: number; paid: number; forecast: number; remaining: number; variance: number } | null;
+  totals: { contingency_left: number; budget: number; committed: number; paid: number; forecast: number; remaining: number; variance: number } | null;
   can_edit: boolean;
 };
 

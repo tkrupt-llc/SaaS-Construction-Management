@@ -1,10 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type BudgetDetail, type BudgetLine, type Organization, type ProjectDetail } from "../lib/api";
-import { formatMoney } from "../lib/format";
+import { formatDate, formatMoney } from "../lib/format";
 import { useCostTypes, useProjectBudget, useProjectCostCodes, useProjectWbs } from "../lib/queries";
 import { Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
+import { ProjectBudgetChanges } from "./ProjectBudgetChanges";
 
 type Panel = { kind: "add" } | { kind: "line"; id: string } | null;
 type Mutate = (detail?: BudgetDetail) => void;
@@ -64,7 +65,8 @@ export function ProjectBudgetTab({ project, organization, token }: {
     <div className="stack-lg">
       <Card flush title={<span className="cell-title">Budget {chip}</span>}
         description={budget.in_review ? "Waiting for approval. It can't be changed until a decision is made."
-          : budget.status === "approved" ? "Approved and published to the project team."
+          : budget.status === "approved"
+            ? `Approved and published to the project team.${lines.some((l) => l.is_contingency) ? ` Contingency left: ${money(totals.contingency_left)}.` : ""}`
             : "Only people who can edit this project see the draft."}
         actions={editable && (
           <span className="btn-row">
@@ -83,10 +85,14 @@ export function ProjectBudgetTab({ project, organization, token }: {
           ? <EmptyState title="No lines yet" description="Add lines from your cost codes. Phase, work breakdown and cost type are optional." />
           : <BudgetTable lines={lines} totals={totals} money={money} open={(id) => setPanel({ kind: "line", id })} />}
       </Card>
+      {budget.status === "approved" && (
+        <ProjectBudgetChanges project={project} organizationId={organization.id} token={token} lines={lines} canEdit={canEdit}
+          money={money} onChanged={refresh} />
+      )}
       <AddLinesPanel key={panel?.kind === "add" ? "add-open" : "add"} open={panel?.kind === "add"} project={project}
         organizationId={organization.id} token={token} existing={lines} onClose={() => setPanel(null)} onSaved={refresh} />
-      <LinePanel key={line?.id ?? "line"} open={!!line} line={line} editable={editable} money={money} project={project} organizationId={organization.id}
-        token={token} onClose={() => setPanel(null)} onSaved={refresh} />
+      <LinePanel key={line?.id ?? "line"} open={!!line} line={line} editable={editable} canForecast={canEdit && budget.status === "approved"} canEdit={canEdit && !budget.in_review}
+        money={money} project={project} organizationId={organization.id} token={token} onClose={() => setPanel(null)} onSaved={refresh} />
     </div>
   );
 }
@@ -255,9 +261,45 @@ function AddLinesPanel({ open, project, organizationId, token, existing, onClose
   );
 }
 
-function LinePanel({ open, line, editable, money, project, organizationId, token, onClose, onSaved }: {
-  open: boolean; line: BudgetLine | null; editable: boolean; money: (amount: number) => string; project: ProjectDetail; organizationId: string; token: string;
-  onClose: () => void; onSaved: Mutate;
+/** Task 7.6: the expected remaining cost on a line of an approved budget. */
+function ForecastForm({ line, money, project, token, onDone }: {
+  line: BudgetLine; money: (amount: number) => string; project: ProjectDetail; token: string; onDone: () => void;
+}) {
+  const [amount, setAmount] = useState(line.forecast_uncommitted === null ? "" : String(line.forecast_uncommitted));
+  const [note, setNote] = useState(line.forecast_note ?? "");
+  const save = useMutation({
+    mutationFn: async (next: { amount: number | null; note: string | null }) => {
+      await api.put(`/projects/${project.id}/budget/lines/${line.id}/forecast`, next, { headers: authHeaders(token) });
+    },
+    onSuccess: onDone,
+  });
+  return (
+    <form onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate({ amount: Number(amount), note: note || null }); }}>
+      <fieldset className="stack" disabled={save.isPending}>
+        <Field label="Expected remaining cost" type="number" inputMode="decimal" min={0} step={0.01} value={amount}
+          onChange={(e) => setAmount(e.target.value)} placeholder={String(Math.max(line.uncommitted_budget, 0))} required />
+        <p className="field-hint">
+          Work not yet under contract. The automatic figure is {money(Math.max(line.uncommitted_budget, 0))}. This doesn't change the approved budget.
+        </p>
+        <Field label="Note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+        {save.isError && <Notice>{getApiError(save.error)}</Notice>}
+        <div className="btn-row">
+          <button type="submit" className="btn btn-primary" disabled={save.isPending || amount === ""}>
+            {save.isPending ? <><Spinner />Saving…</> : "Save forecast"}
+          </button>
+          {line.forecast_uncommitted !== null && (
+            <button type="button" className="btn btn-secondary" disabled={save.isPending}
+              onClick={() => save.mutate({ amount: null, note: null })}>Use automatic</button>
+          )}
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+function LinePanel({ open, line, editable, canForecast, canEdit, money, project, organizationId, token, onClose, onSaved }: {
+  open: boolean; line: BudgetLine | null; editable: boolean; canForecast: boolean; canEdit: boolean; money: (amount: number) => string; project: ProjectDetail;
+  organizationId: string; token: string; onClose: () => void; onSaved: Mutate;
 }) {
   const [amount, setAmount] = useState(line ? String(line.original_amount) : "");
   const [description, setDescription] = useState(line?.description ?? "");
@@ -275,6 +317,12 @@ function LinePanel({ open, line, editable, money, project, organizationId, token
   const remove = useMutation({
     mutationFn: async () => { await api.delete(`/projects/${project.id}/budget/lines/${line!.id}`, { headers: authHeaders(token) }); },
     onSuccess: done,
+  });
+  const contingency = useMutation({
+    mutationFn: async (value: boolean) => {
+      await api.put(`/projects/${project.id}/budget/lines/${line!.id}/contingency`, { is_contingency: value }, { headers: authHeaders(token) });
+    },
+    onSuccess: () => onSaved(),
   });
   const busy = save.isPending || remove.isPending;
   if (!line) return <SidePanel open={false} onOpenChange={() => {}} title="Budget line"><span /></SidePanel>;
@@ -305,11 +353,21 @@ function LinePanel({ open, line, editable, money, project, organizationId, token
             </fieldset>
           </form>
         )}
+        {canEdit && (
+          <label className="check-inline">
+            <input type="checkbox" checked={line.is_contingency} disabled={contingency.isPending}
+              onChange={(e) => contingency.mutate(e.target.checked)} />
+            This is a contingency line
+          </label>
+        )}
+        {contingency.isError && <Notice>{getApiError(contingency.error)}</Notice>}
+        {canForecast && <ForecastForm line={line} money={money} project={project} token={token} onDone={done} />}
         <dl className="details">
           {!editable && <Detail label="Phase" value={line.phase_name ?? "—"} />}
           {!editable && <Detail label="Work breakdown" value={line.wbs_name ?? "—"} />}
           {!editable && <Detail label="Cost type" value={line.cost_type_name ?? "—"} />}
           {!editable && line.description && <Detail label="Description" value={line.description} />}
+          {!canEdit && line.is_contingency && <Detail label="Type" value="Contingency" />}
           <Detail label="Original budget" value={money(line.original_amount)} />
           <Detail label="Changes" value={money(line.adjustments_total)} />
           <Detail label="Revised budget" value={money(line.revised_amount)} />
@@ -317,6 +375,13 @@ function LinePanel({ open, line, editable, money, project, organizationId, token
           <Detail label="Approved cost" value={money(line.approved_cost)} />
           <Detail label="Paid" value={money(line.paid_cost)} />
           <Detail label="Forecast" value={money(line.forecast_at_completion)} />
+          {line.forecast_uncommitted !== null && (
+            <Detail label="Expected remaining cost" value={money(line.forecast_uncommitted)} />
+          )}
+          {line.forecast_updated_at && (
+            <Detail label="Forecast entered by" value={`${line.forecast_updated_by_name ?? "—"}, ${formatDate(line.forecast_updated_at)}`} />
+          )}
+          {line.forecast_note && <Detail label="Forecast note" value={line.forecast_note} />}
           <Detail label="Remaining" value={money(line.uncommitted_budget)} />
           <Detail label="Variance" value={money(line.forecast_variance)} />
         </dl>
