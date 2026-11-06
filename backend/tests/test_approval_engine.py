@@ -14,7 +14,7 @@ from test_roles_permissions import add_member, headers
 from app.main import app
 
 api = TestClient(app)
-PROCESSES = ["go_no_go", "award", "change_order", "invoice", "retention_release"]
+PROCESSES = ["go_no_go", "award", "change_order", "invoice", "retention_release", "budget"]
 
 
 @pytest.fixture(scope="module")
