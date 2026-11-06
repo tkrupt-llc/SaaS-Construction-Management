@@ -9,10 +9,11 @@ import { showBranch } from "../lib/codeTree";
 
 type Panel = { kind: "item"; id: string | null; parentId?: string | null } | { kind: "codes" } | null;
 
-/** Task 7.2: the project's work breakdown and the company cost codes it uses.
- *  The team reads both; those who can edit the project change them. */
-export function ProjectCostCodesTab({ project, organizationId, token, canManageCompanyCodes }: {
-  project: ProjectDetail; organizationId: string; token: string; canManageCompanyCodes: boolean;
+/** Task 7.2: the project's work breakdown (shown on the Phases tab) and the company
+ *  cost codes it uses (shown in Settings). The team reads both; those who can edit
+ *  the project change them. */
+export function ProjectCostCodesTab({ part, project, organizationId, token, canManageCompanyCodes = false }: {
+  part: "work" | "codes"; project: ProjectDetail; organizationId: string; token: string; canManageCompanyCodes?: boolean;
 }) {
   const queryClient = useQueryClient();
   const wbs = useProjectWbs(token, organizationId, project.id);
@@ -37,7 +38,7 @@ export function ProjectCostCodesTab({ project, organizationId, token, canManageC
 
   return (
     <div className="stack-lg">
-      <Card title="Work breakdown" flush
+      {part === "work" && <Card title="Work breakdown" flush
         description="Which part of the project a cost belongs to, such as a building, a level or the site works."
         actions={project.can_edit && (
           <button type="button" className="btn btn-secondary" onClick={() => setPanel({ kind: "item", id: null, parentId: null })}>
@@ -75,9 +76,9 @@ export function ProjectCostCodesTab({ project, organizationId, token, canManageC
               );
             } : undefined} />
         )}
-      </Card>
+      </Card>}
 
-      <Card title="Cost codes" flush
+      {part === "codes" && <Card title="Cost codes" flush
         description={`The company's cost codes this project uses${hiddenCount ? ` (${hiddenCount} hidden)` : ""}.${canManageCompanyCodes ? " The company list is edited under Settings, Cost codes." : ""}`}
         actions={project.can_edit && (
           <button type="button" className="btn btn-secondary" onClick={() => setPanel({ kind: "codes" })}>Choose codes</button>
@@ -94,7 +95,7 @@ export function ProjectCostCodesTab({ project, organizationId, token, canManageC
             </span>
           )} />
         )}
-      </Card>
+      </Card>}
 
       <ItemPanel key={panel?.kind === "item" ? `${panel.id ?? "new"}-${panel.parentId ?? ""}` : "closed"} open={panel?.kind === "item"}
         item={item} parentId={panel?.kind === "item" ? panel.parentId ?? null : null} items={wbs.data ?? []}

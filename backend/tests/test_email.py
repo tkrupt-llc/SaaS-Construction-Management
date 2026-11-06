@@ -3,7 +3,7 @@
 Emails are queued in email_log by the action that causes them, and a worker
 sends them through a provider. Tests send with fake providers and only process
 their own organization's queue (other tests leave queued rows behind)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -157,7 +157,7 @@ def test_a_failing_send_is_retried_then_given_up(service, org):
     assert "provider down" in row["error_message"]
     assert datetime.fromisoformat(row["next_attempt_at"]) > datetime.now(timezone.utc)
 
-    service.table("email_log").update({"retry_count": 4, "next_attempt_at": datetime.now(timezone.utc).isoformat()}) \
+    service.table("email_log").update({"retry_count": 4, "next_attempt_at": (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()}) \
         .eq("id", queued_id).execute()
     process_due(FakeProvider(fail=True), organization_id=org.org_id)
     row = service.table("email_log").select("status,retry_count,payload").eq("id", queued_id).execute().data[0]

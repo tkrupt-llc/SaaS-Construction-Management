@@ -238,7 +238,7 @@ def test_figures_and_totals(service, org, pm):
     body = add_lines(org, pm.client, [{"cost_code_id": codes[0], "original_amount": 1000.5},
                                       {"cost_code_id": codes[1], "original_amount": 500}]).json()
     assert body["totals"] == {"budget": 1500.5, "committed": 0, "paid": 0, "forecast": 1500.5, "remaining": 1500.5,
-                              "variance": 0}
+                              "variance": 0, "contingency_left": 0}
     first = next(x for x in body["lines"] if x["cost_code_id"] == codes[0])
     for key, value in (("original_amount", 1000.5), ("revised_amount", 1000.5), ("committed_cost", 0), ("paid_cost", 0),
                        ("approved_cost", 0), ("uncommitted_budget", 1000.5), ("forecast_at_completion", 1000.5),
@@ -276,3 +276,95 @@ def test_budget_health(service, org, pm):
     assert health[0]["project_id"] == org.project_id and health[0]["budget"] == 1000
     assert health[0]["committed"] == 0 and health[0]["percent_committed"] == 0 and health[0]["over_budget"] is False
     assert api.get("/budget-health", headers=headers(outsider.client)).json() == []
+
+
+def approved_line(org, pm, amount=1000):
+    line = draft(org, pm, amount=amount)["lines"][0]
+    decide(org, submit(org, pm.client))
+    return line
+
+
+def set_forecast(org, client, line_id, amount, note=None):
+    return api.put(url(org, f"/lines/{line_id}/forecast"), headers=headers(client), json={"amount": amount, "note": note})
+
+
+def test_forecast_entry_moves_forecast_and_variance(service, org, pm):
+    line = approved_line(org, pm, amount=1000)
+    automatic = api.get(url(org), headers=headers(pm.client)).json()["lines"][0]
+    assert automatic["forecast_uncommitted"] is None and automatic["forecast_at_completion"] == 1000
+
+    entered = set_forecast(org, pm.client, line["id"], 1150, "  Rock found on site ")
+    assert entered.status_code == 200, entered.text
+    body = entered.json()
+    row = body["lines"][0]
+    assert row["forecast_uncommitted"] == 1150 and row["forecast_at_completion"] == 1150
+    assert row["forecast_variance"] == -150 and row["forecast_note"] == "Rock found on site"
+    assert row["forecast_updated_by_name"] and row["forecast_updated_at"]
+    assert row["original_amount"] == 1000 and row["revised_amount"] == 1000   # the approved budget stays
+    assert body["totals"]["forecast"] == 1150 and body["totals"]["variance"] == -150
+    assert api.get("/budget-health", headers=headers(pm.client)).json()[0]["over_budget"] is True
+
+    # Zero is a real entry, not the automatic figure.
+    zero = set_forecast(org, pm.client, line["id"], 0).json()["lines"][0]
+    assert zero["forecast_uncommitted"] == 0 and zero["forecast_at_completion"] == 0 and zero["forecast_variance"] == 1000
+    assert zero["forecast_note"] is None
+
+    cleared = set_forecast(org, pm.client, line["id"], None, "ignored").json()["lines"][0]
+    assert cleared["forecast_uncommitted"] is None and cleared["forecast_at_completion"] == 1000
+    assert cleared["forecast_note"] is None and cleared["forecast_updated_by_name"] is None
+    assert cleared["forecast_updated_at"] is None and cleared["forecast_variance"] == 0
+    assert api.get("/budget-health", headers=headers(pm.client)).json()[0]["over_budget"] is False
+
+
+def test_automatic_forecast_follows_the_revised_budget(service, org, pm):
+    line = approved_line(org, pm, amount=1000)
+    service.rpc("fn_adjust_budget", {"p_organization_id": org.org_id, "p_line_id": line["id"], "p_kind": "funding",
+                                     "p_amount": 200, "p_reason": "More scope", "p_created_by": org.user_id}).execute()
+    row = api.get(url(org), headers=headers(pm.client)).json()["lines"][0]
+    assert row["revised_amount"] == 1200 and row["forecast_at_completion"] == 1200 and row["forecast_variance"] == 0
+    # A manual entry is measured against the revised budget.
+    row = set_forecast(org, pm.client, line["id"], 1000).json()["lines"][0]
+    assert row["forecast_at_completion"] == 1000 and row["forecast_variance"] == 200
+
+
+def test_forecast_needs_an_approved_budget(org, pm):
+    line = draft(org, pm)["lines"][0]
+    assert set_forecast(org, pm.client, line["id"], 5).status_code == 409
+    run = submit(org, pm.client)
+    assert set_forecast(org, pm.client, line["id"], 5).status_code == 409
+    decide(org, run)
+    assert set_forecast(org, pm.client, line["id"], 5).status_code == 200
+
+
+def test_forecast_input_and_line_are_checked(service, org, pm):
+    line = approved_line(org, pm)
+    assert set_forecast(org, pm.client, line["id"], -1).status_code == 422
+    assert set_forecast(org, pm.client, line["id"], 1, "x" * 501).status_code == 422
+    assert set_forecast(org, pm.client, str(uuid.uuid4()), 1).status_code == 404
+    other = _make_tenant(service, "bi")
+    other_pm = team_member(service, other, "project_manager")
+    foreign = approved_line(other, other_pm)
+    assert set_forecast(org, pm.client, foreign["id"], 1).status_code == 404
+
+
+def test_forecast_access_and_team_view(service, org, pm):
+    engineer = team_member(service, org, "site_engineer")
+    outsider = add_member(service, org.org_id, "project_manager")
+    line = approved_line(org, pm)
+    assert set_forecast(org, engineer.client, line["id"], 5).status_code == 403
+    assert set_forecast(org, outsider.client, line["id"], 5).status_code == 404
+    set_forecast(org, pm.client, line["id"], 1200, "Steel price")
+    seen = api.get(url(org), headers=headers(engineer.client)).json()["lines"][0]
+    assert seen["forecast_at_completion"] == 1200 and seen["forecast_note"] == "Steel price"
+
+
+def test_forecast_changes_are_kept_in_audit_log(service, org, pm):
+    line = approved_line(org, pm)
+    set_forecast(org, pm.client, line["id"], 1200, "First")
+    set_forecast(org, pm.client, line["id"], None)
+    rows = service.table("audit_log").select("*").eq("organization_id", org.org_id).eq("entity_id", line["id"]) \
+        .eq("action", "budget_line.forecast_changed").order("created_at").execute().data
+    assert [r["details"]["to"] for r in rows] == [1200, None]
+    assert rows[0]["details"]["from"] is None and rows[0]["details"]["note"] == "First"
+    assert rows[1]["details"]["from"] == 1200
+    assert rows[0]["actor_user_id"] == pm.user_id
