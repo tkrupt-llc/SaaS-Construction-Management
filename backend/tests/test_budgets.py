@@ -180,7 +180,8 @@ def test_review_locks_then_approval_freezes(service, org, pm):
     assert api.patch(url(org, f"/lines/{line['id']}"), headers=headers(pm.client),
                      json={"original_amount": 9}).status_code == 409
     assert api.delete(url(org, f"/lines/{line['id']}"), headers=headers(pm.client)).status_code == 409
-    assert add_lines(org, pm.client, [{"cost_code_id": code_ids(org)[1], "original_amount": 1}]).status_code == 409
+    # An approved budget takes new lines only at zero (Task 7.8).
+    assert add_lines(org, pm.client, [{"cost_code_id": code_ids(org)[1], "original_amount": 1}]).status_code == 422
     assert api.post(url(org, "/submit"), headers=headers(pm.client)).status_code == 409
 
 

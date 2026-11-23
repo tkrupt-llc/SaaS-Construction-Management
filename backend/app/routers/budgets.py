@@ -72,6 +72,13 @@ def set_budget_forecast(project_id: UUID, line_id: UUID, body: BudgetForecastIn,
     return _detail(ctx, project_id)
 
 
+@router.get("/projects/{project_id}/budget/lines/{line_id}/history")
+def budget_line_history(project_id: UUID, line_id: UUID, ctx: Context = Depends(require_member)):
+    """The line's original amount, approved changes and forecast entries, oldest first."""
+    require_visible_project(ctx, project_id)
+    return _rpc("fn_budget_line_history", _params(ctx, project_id, p_line_id=str(line_id)))
+
+
 @router.put("/projects/{project_id}/budget/lines/{line_id}/contingency")
 def set_budget_line_contingency(project_id: UUID, line_id: UUID, body: BudgetLineContingencyIn,
                                 ctx: Context = Depends(require_member)):

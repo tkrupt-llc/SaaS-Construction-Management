@@ -694,3 +694,9 @@ code, .mono { font-family: var(--font-mono); }
 /* Block B: notification preferences on My account. */
 .notification-table .notification-channel { width: 96px; text-align: center; }
 .notification-table input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+
+/* Task 7.8: a budget line's history in its side panel. */
+.line-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.line-history li { border-left: 2px solid var(--border); padding-left: 12px; }
+.line-history .cell-title { display: flex; justify-content: space-between; gap: 12px; }
+.line-history-amount { font-variant-numeric: tabular-nums; font-weight: 600; }

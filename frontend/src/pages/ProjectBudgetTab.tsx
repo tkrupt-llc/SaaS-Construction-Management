@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type BudgetDetail, type BudgetLine, type Organization, type ProjectDetail } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
 import { useCostTypes, useProjectBudget, useProjectCostCodes, useProjectWbs } from "../lib/queries";
@@ -68,16 +68,18 @@ export function ProjectBudgetTab({ project, organization, token }: {
           : budget.status === "approved"
             ? `Approved and published to the project team.${lines.some((l) => l.is_contingency) ? ` Contingency left: ${money(totals.contingency_left)}.` : ""}`
             : "Only people who can edit this project see the draft."}
-        actions={editable && (
+        actions={(editable || (canEdit && budget.status === "approved")) && (
           <span className="btn-row">
             <button type="button" className="btn btn-secondary" onClick={() => setPanel({ kind: "add" })}>
               <Icon name="plus" size={16} />Add lines
             </button>
-            <button type="button" className="btn btn-primary" disabled={submit.isPending || totals.budget <= 0}
-              title={totals.budget <= 0 ? "Add at least one line with an amount first" : undefined}
-              onClick={() => submit.mutate()}>
-              {submit.isPending ? <><Spinner />Submitting…</> : "Submit for approval"}
-            </button>
+            {editable && (
+              <button type="button" className="btn btn-primary" disabled={submit.isPending || totals.budget <= 0}
+                title={totals.budget <= 0 ? "Add at least one line with an amount first" : undefined}
+                onClick={() => submit.mutate()}>
+                {submit.isPending ? <><Spinner />Submitting…</> : "Submit for approval"}
+              </button>
+            )}
           </span>
         )}>
         {submit.isError && <div className="padded"><Notice>{getApiError(submit.error)}</Notice></div>}
@@ -90,7 +92,8 @@ export function ProjectBudgetTab({ project, organization, token }: {
           money={money} onChanged={refresh} />
       )}
       <AddLinesPanel key={panel?.kind === "add" ? "add-open" : "add"} open={panel?.kind === "add"} project={project}
-        organizationId={organization.id} token={token} existing={lines} onClose={() => setPanel(null)} onSaved={refresh} />
+        organizationId={organization.id} token={token} existing={lines} zeroOnly={budget.status === "approved"}
+        onClose={() => setPanel(null)} onSaved={refresh} />
       <LinePanel key={line?.id ?? "line"} open={!!line} line={line} editable={editable} canForecast={canEdit && budget.status === "approved"} canEdit={canEdit && !budget.in_review}
         money={money} project={project} organizationId={organization.id} token={token} onClose={() => setPanel(null)} onSaved={refresh} />
     </div>
@@ -201,8 +204,10 @@ function DetailFields({ project, organizationId, token, value, onChange }: {
   );
 }
 
-function AddLinesPanel({ open, project, organizationId, token, existing, onClose, onSaved }: {
-  open: boolean; project: ProjectDetail; organizationId: string; token: string; existing: BudgetLine[]; onClose: () => void; onSaved: Mutate;
+/** On an approved budget (zeroOnly), new lines start at zero and a change request funds them. */
+function AddLinesPanel({ open, project, organizationId, token, existing, zeroOnly, onClose, onSaved }: {
+  open: boolean; project: ProjectDetail; organizationId: string; token: string; existing: BudgetLine[]; zeroOnly: boolean;
+  onClose: () => void; onSaved: Mutate;
 }) {
   const codes = useProjectCostCodes(token, organizationId, project.id);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
@@ -236,7 +241,11 @@ function AddLinesPanel({ open, project, organizationId, token, existing, onClose
       )}>
       <form id="budget-lines-form" onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
         <fieldset className="stack" disabled={save.isPending}>
-          <p className="field-hint">Enter an amount for each code you want. The options below apply to all of them.</p>
+          <p className="field-hint">
+            {zeroOnly
+              ? "The budget is approved, so new lines start at zero. Tick the codes you need, then use Request a change to fund them. The options below apply to all of them."
+              : "Enter an amount for each code you want. The options below apply to all of them."}
+          </p>
           <DetailFields project={project} organizationId={organizationId} token={token} value={detail} onChange={setDetail} />
           <Field label="Find a code" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search codes" />
           {codes.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
@@ -248,9 +257,12 @@ function AddLinesPanel({ open, project, organizationId, token, existing, onClose
                   <span className="code-num">{c.code}</span> {c.name}
                   {existing.some((l) => l.cost_code_id === c.id) && <span className="cell-sub">Already has a line</span>}
                 </span>
-                <input className="input budget-pick-amount" type="number" inputMode="decimal" min={0} step={0.01}
-                  aria-label={`Amount for ${c.code} ${c.name}`} placeholder="0.00" value={amounts[c.id] ?? ""}
-                  onChange={(e) => setAmounts({ ...amounts, [c.id]: e.target.value })} />
+                {zeroOnly
+                  ? <input type="checkbox" aria-label={`Add ${c.code} ${c.name}`} checked={amounts[c.id] === "0"}
+                      onChange={(e) => setAmounts({ ...amounts, [c.id]: e.target.checked ? "0" : "" })} />
+                  : <input className="input budget-pick-amount" type="number" inputMode="decimal" min={0} step={0.01}
+                      aria-label={`Amount for ${c.code} ${c.name}`} placeholder="0.00" value={amounts[c.id] ?? ""}
+                      onChange={(e) => setAmounts({ ...amounts, [c.id]: e.target.value })} />}
               </li>
             ))}
           </ul>
@@ -258,6 +270,52 @@ function AddLinesPanel({ open, project, organizationId, token, existing, onClose
         </fieldset>
       </form>
     </SidePanel>
+  );
+}
+
+type HistoryEntry = {
+  kind: "original" | "added" | "transfer" | "contingency" | "funding" | "change_order" | "correction" | "forecast";
+  at: string; amount: number | null; previous?: number | null; by: string | null; approved_by?: string | null; note: string | null;
+};
+
+const HISTORY_LABEL: Record<HistoryEntry["kind"], string> = {
+  original: "Original budget", added: "Line added", transfer: "Moved between lines", contingency: "From contingency",
+  funding: "Additional funding", change_order: "Change order", correction: "Correction", forecast: "Forecast entry",
+};
+
+/** Task 7.8: the line's history, oldest first. */
+function LineHistory({ line, project, token, money }: {
+  line: BudgetLine; project: ProjectDetail; token: string; money: (amount: number) => string;
+}) {
+  const query = useQuery({
+    queryKey: ["budget-line-history", line.id, line.adjustments_total, line.forecast_updated_at],
+    queryFn: async () => (await api.get<HistoryEntry[]>(`/projects/${project.id}/budget/lines/${line.id}/history`,
+      { headers: authHeaders(token) })).data,
+  });
+  const signed = (amount: number) => (amount > 0 ? `+${money(amount)}` : money(amount));
+  return (
+    <div className="stack-sm">
+      <h3>History</h3>
+      {query.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
+      {query.isError && <Notice>{getApiError(query.error)}</Notice>}
+      <ol className="line-history">
+        {query.data?.map((h, i) => (
+          <li key={i}>
+            <span className="cell-title">
+              {HISTORY_LABEL[h.kind] ?? h.kind}
+              <span className="line-history-amount">
+                {h.amount === null ? "Automatic"
+                  : h.kind === "forecast" || h.kind === "original" || h.kind === "added" ? money(h.amount) : signed(h.amount)}
+              </span>
+            </span>
+            {h.note && <span className="cell-sub">{h.note}</span>}
+            <span className="cell-sub">
+              {formatDate(h.at)}{h.by ? ` · ${h.by}` : ""}{h.approved_by ? ` · approved by ${h.approved_by}` : ""}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -385,6 +443,7 @@ function LinePanel({ open, line, editable, canForecast, canEdit, money, project,
           <Detail label="Remaining" value={money(line.uncommitted_budget)} />
           <Detail label="Variance" value={money(line.forecast_variance)} />
         </dl>
+        <LineHistory line={line} project={project} token={token} money={money} />
       </div>
     </SidePanel>
   );

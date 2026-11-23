@@ -138,6 +138,9 @@ An approved budget changes through a change request on the Budget tab
 (`fn_request_budget_change`, process `budget_change`). One request adds an amount to a
 line, funded from another line, a line marked as contingency, or additional funding.
 Approval writes `budget_adjustments`; only additional funding raises the project total.
+An approved budget takes new lines at zero, funded by a change request, and each line's
+panel shows its history (`fn_budget_line_history`): the original amount, approved
+changes and forecast entries.
 
 ### Schedule
 
