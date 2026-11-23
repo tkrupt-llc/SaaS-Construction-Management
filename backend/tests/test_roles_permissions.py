@@ -82,7 +82,7 @@ def coordinator(service, org):
 
 def test_new_organization_gets_default_roles(org, catalog):
     roles = {r["key"]: r for r in api.get("/roles", headers=headers(org.client)).json()}
-    assert set(roles) == {"admin", "project_manager"}
+    assert {"admin", "project_manager"} <= set(roles)   # plus the starter roles (test_starter_roles.py)
     assert roles["admin"]["is_system"] is True
     assert set(roles["admin"]["permissions"]) == catalog
     assert roles["project_manager"]["permissions"] == ["members.view", "projects.create"]
