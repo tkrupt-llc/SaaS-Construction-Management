@@ -139,6 +139,14 @@ An approved budget changes through a change request on the Budget tab
 line, funded from another line, a line marked as contingency, or additional funding.
 Approval writes `budget_adjustments`; only additional funding raises the project total.
 
+### Schedule
+
+A project's Schedule tab lists tasks with dates, and optionally a phase, work breakdown
+item, cost code and responsible person. Tasks live in `tasks`, whose bid-era fields are
+now optional. Whoever can edit the project submits the schedule (`fn_submit_schedule`,
+process `schedule_baseline`), which locks tasks while in review. Approval copies each
+task's dates to its baseline, and slip is the end date minus the baseline end date.
+
 ### Tax codes
 
 A company keeps a list of tax codes under Settings, Organization (Manage organization),

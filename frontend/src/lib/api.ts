@@ -392,6 +392,32 @@ export type BudgetLine = {
   is_contingency: boolean;
 };
 
+export type ProjectTask = {
+  id: string;
+  name: string;
+  description: string | null;
+  phase_id: string | null;
+  phase_name: string | null;
+  wbs_item_id: string | null;
+  wbs_name: string | null;
+  cost_code_id: string | null;
+  cost_code: string | null;
+  cost_code_name: string | null;
+  responsible_user_id: string | null;
+  responsible_name: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  baseline_start: string | null;
+  baseline_end: string | null;
+  slip_days: number | null;
+};
+
+export type ProjectSchedule = {
+  tasks: ProjectTask[];
+  schedule: { status: "none" | "in_review" | "approved"; run_id: string | null; approved_at: string | null };
+  can_edit: boolean;
+};
+
 export type BudgetChange = {
   id: string;
   number: number;
