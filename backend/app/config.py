@@ -25,6 +25,11 @@ class Settings:
     smtp_user: str = os.environ.get("SMTP_USER", "")
     smtp_password: str = os.environ.get("SMTP_PASSWORD", "")
     smtp_tls: bool = os.environ.get("SMTP_TLS", "off") == "on"
+    # Amazon SES (EMAIL_PROVIDER=ses) sends from EMAIL_FROM_ADDRESS. The SNS topic is the
+    # one SES publishes delivery, bounce and complaint events to.
+    ses_region: str = os.environ.get("AWS_SES_REGION", os.environ.get("AWS_REGION", "us-east-1"))
+    ses_configuration_set: str = os.environ.get("AWS_SES_CONFIGURATION_SET", "")
+    ses_sns_topic_arn: str = os.environ.get("AWS_SES_SNS_TOPIC_ARN", "")
 
 
 @lru_cache

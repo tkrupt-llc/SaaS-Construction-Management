@@ -1,7 +1,8 @@
 """Where emails go. The worker only knows the Provider interface; the provider
 in use comes from EMAIL_PROVIDER: console (default; prints and saves each email
-as a file), smtp (any mail server, e.g. Mailpit for a local inbox). SES is added
-with the sender domains (Task 4.5b)."""
+as a file), smtp (any mail server, e.g. Mailpit for a local inbox), ses (Amazon
+SES). Every provider sends from the platform address, EMAIL_FROM_ADDRESS; a
+company sets only the display name and a reply-to address."""
 import re
 import smtplib
 import uuid
@@ -23,6 +24,7 @@ class EmailMessage:
     html: str
     from_name: str
     reference: str  # the email_log id, for tracing a message back to its row
+    reply_to: str | None = None
 
 
 class Provider(Protocol):
@@ -36,6 +38,8 @@ def _mime(message: EmailMessage, from_address: str) -> MimeMessage:
     mime["To"] = message.to
     mime["Subject"] = message.subject
     mime["X-Email-Log-Id"] = message.reference
+    if message.reply_to:
+        mime["Reply-To"] = message.reply_to
     mime.set_content(message.text)
     mime.add_alternative(message.html, subtype="html")
     return mime
@@ -73,8 +77,37 @@ class SmtpProvider:
         return message_id
 
 
+class SesProvider:
+    """Amazon SES v2, sending from the platform address. Credentials use the standard
+    AWS SDK chain. boto3 is imported here so the app runs without it otherwise."""
+
+    def __init__(self):
+        import boto3
+        settings = get_settings()
+        self.client = boto3.client("sesv2", region_name=settings.ses_region)
+        self.configuration_set = settings.ses_configuration_set
+
+    def send(self, message: EmailMessage) -> str:
+        settings = get_settings()
+        request = {
+            "FromEmailAddress": formataddr((message.from_name, settings.email_from_address)),
+            "Destination": {"ToAddresses": [message.to]},
+            "Content": {"Simple": {"Subject": {"Data": message.subject, "Charset": "UTF-8"},
+                                    "Body": {"Text": {"Data": message.text, "Charset": "UTF-8"},
+                                             "Html": {"Data": message.html, "Charset": "UTF-8"}}}},
+            "EmailTags": [{"Name": "email-log-id", "Value": message.reference}],
+        }
+        if message.reply_to:
+            request["ReplyToAddresses"] = [message.reply_to]
+        if self.configuration_set:
+            request["ConfigurationSetName"] = self.configuration_set
+        return self.client.send_email(**request)["MessageId"]
+
+
 def get_provider() -> Provider:
     settings = get_settings()
+    if settings.email_provider == "ses":
+        return SesProvider()
     if settings.email_provider == "smtp":
         return SmtpProvider()
     return ConsoleProvider(settings.email_out_dir)

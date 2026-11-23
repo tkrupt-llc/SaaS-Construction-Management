@@ -690,3 +690,7 @@ code, .mono { font-family: var(--font-mono); }
 .budget-pick li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .budget-pick-name { min-width: 0; font-size: 14px; }
 .budget-pick-amount { flex: 0 0 130px; width: 130px; text-align: right; }
+
+/* Block B: notification preferences on My account. */
+.notification-table .notification-channel { width: 96px; text-align: center; }
+.notification-table input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }

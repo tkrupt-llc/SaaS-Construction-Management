@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 import { Badge, Card, Notice, PageHeader, Spinner } from "../components/ui";
 import { MfaForm } from "./MfaSetup";
 import { AwaySection } from "../components/AwaySection";
+import { NotificationPreferencesCard } from "./EmailSettings";
 
 /** The signed-in user's own settings. Every member can open it. */
 export function AccountPage({ organization, token, userId, email, canViewMembers }: {
@@ -25,6 +26,7 @@ export function AccountPage({ organization, token, userId, email, canViewMembers
       {policyQuery.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
       {policyQuery.isError && <Notice>{getApiError(policyQuery.error)}</Notice>}
       {policyQuery.data && <TwoFactorCard organizationId={organization.id} userId={userId} policy={policyQuery.data} />}
+      <NotificationPreferencesCard organizationId={organization.id} token={token} />
       <Card title="Time away" description="While you are away, the colleague you choose approves requests waiting on you. You keep your own access.">
         <AwaySection organization={organization} token={token} userId={userId} self canViewMembers={canViewMembers} />
       </Card>

@@ -1,11 +1,40 @@
 """Email templates: a subject, a plain-text body and a simple HTML body per
 email type, filled in from the values queued with it (email_log.payload).
-Organizations edit their own wording in Task 4.5b."""
+A company may replace the subject and text of a template; its HTML is then built
+from that text with every value escaped, so a company never writes HTML."""
 from dataclasses import dataclass
 from decimal import Decimal
 from html import escape
+import re
 
 APP_NAME = "Bid & Vendor Management"
+PLACEHOLDER = re.compile(r"{{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*}}")
+
+# The built-in wording of the emails a company may reword, written with placeholders,
+# shown as the starting point in Settings. Each mirrors its branch in render().
+BUILT_IN = {
+    "invitation": (
+        "{{inviter_name}} invited you to {{organization_name}}",
+        "{{inviter_name}} invited you to join {{organization_name}} as {{role_name}}.\n\n"
+        "Use the link below to create your account or sign in, then accept the invitation."),
+    "approval_waiting": (
+        "Waiting for your approval: {{title}}",
+        "{{process_label}}: {{title}} is waiting for your decision at the step \"{{step_name}}\".\n\n"
+        "Amount: {{amount}} {{currency}}\n\nSubmitted by {{submitter_name}}."),
+    "approval_finished": (
+        "Request {{outcome}}: {{title}}",
+        "Your request {{process_label}}: {{title}} was {{outcome}}.\n\n{{notes}}"),
+    "approval_clarification": (
+        "Clarification requested: {{title}}",
+        "An approver asked a question about your request {{process_label}}: {{title}}\n\n{{notes}}\n\n"
+        "Answer it in Approvals so the request can continue."),
+    "reminder_approval_due": (
+        "Approval due soon: {{title}}",
+        "Your approval is due on {{due_on}}.\n\n{{title}}"),
+    "reminder_approval_overdue": (
+        "Approval overdue: {{title}}",
+        "Your approval is {{overdue_days}} day(s) overdue.\n\n{{title}}"),
+}
 
 
 @dataclass(frozen=True)
@@ -37,11 +66,25 @@ def _build(subject: str, paragraphs: list[str], link: tuple[str, str] | None) ->
     return Rendered(subject, "\n\n".join(lines + [f"Sent by {APP_NAME}"]), _html(paragraphs, link))
 
 
-def render(template: str, values: dict) -> Rendered:
+def render(template: str, values: dict, override: dict | None = None) -> Rendered:
     v = {key: ("" if value is None else value) for key, value in values.items()}
     request = f"{v.get('process_label', 'Request')}: {v.get('title', '')}"
     amount = _amount(values)
     link = ("Open approvals", v["request_url"]) if v.get("request_url") else None
+
+    if override:
+        if values.get("amount") is not None:
+            v["amount"] = f"{Decimal(str(values['amount'])):,.2f}"
+
+        def fill(source: str, one_line: bool = False) -> str:
+            def replace(match):
+                value = str(v.get(match.group(1), ""))
+                return " ".join(value.split()) if one_line else value
+            return PLACEHOLDER.sub(replace, source)
+        subject = " ".join(fill(override["subject_template"], one_line=True).split())
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", fill(override["text_template"])) if p.strip()]
+        target = v.get("accept_url") or v.get("request_url")
+        return _build(subject, paragraphs, ("Open in " + APP_NAME, target) if target else None)
 
     if template == "invitation":
         return _build(
@@ -68,4 +111,29 @@ def render(template: str, values: dict) -> Rendered:
             [f"An approver asked a question about your request {request}:", str(v.get("notes", "")),
              "Answer it in Approvals so the request can continue."],
             link)
+    if template == "reminder_approval_due":
+        return _build("Approval due soon: " + str(v.get("title", "")),
+                      [f"Your approval is due on {v.get('due_on', '')}.", str(v.get("title", ""))],
+                      ("Open approvals", v["request_url"]) if v.get("request_url") else None)
+    if template == "reminder_approval_overdue":
+        return _build("Approval overdue: " + str(v.get("title", "")),
+                      [f"Your approval is {v.get('overdue_days', '')} day(s) overdue.", str(v.get("title", ""))],
+                      ("Open approvals", v["request_url"]) if v.get("request_url") else None)
+    if template == "reminder_bid_deadline":
+        return _build("Bid deadline approaching",
+                      [f"The bid deadline is {v.get('deadline', '')}.", f"{v.get('days_before', '')} day(s) remain."], None)
+    if template == "reminder_payment_due":
+        return _build("Payment due soon: " + str(v.get("invoice_number", "")),
+                      [f"Invoice {v.get('invoice_number', '')} is due on {v.get('due_date', '')}.",
+                       f"Amount: {v.get('amount', '')} {v.get('currency', '')}"], None)
+    if template == "reminder_payment_overdue":
+        return _build("Payment overdue: " + str(v.get("invoice_number", "")),
+                      [f"Invoice {v.get('invoice_number', '')} is {v.get('days_overdue', '')} day(s) overdue.",
+                       f"Amount: {v.get('amount', '')} {v.get('currency', '')}"], None)
+    if template == "reminder_defect_liability_ending":
+        return _build("Defect liability period ending",
+                      [f"The defect liability period ends on {v.get('ends_on', '')}."], None)
+    if template == "reminder_trial_ending":
+        return _build("Your trial is ending",
+                      [f"Your trial ends on {str(v.get('trial_ends_at', ''))[:10]}."], None)
     raise ValueError(f"Unknown email template: {template}")

@@ -169,7 +169,20 @@ invitations API. Templates live in `backend/app/email/templates.py`.
 and saves it as an `.eml` file under `backend/.mail/`; `smtp` sends through
 `SMTP_HOST`/`SMTP_PORT`, for example a local Mailpit inbox
 (`docker run -p 8025:8025 -p 1025:1025 axllent/mailpit`, then open
-http://localhost:8025). Sender domains per organization come in Task 4.5b.
+http://localhost:8025). For production, `ses` sends through AWS SES v2 using the
+standard AWS credential chain (`AWS_SES_REGION` and optional
+`AWS_SES_CONFIGURATION_SET`). Set `AWS_SES_SNS_TOPIC_ARN` to the expected SNS
+topic and configure the SES configuration set to publish delivery, bounce and
+complaint events to it; the signed endpoint is `/webhooks/ses/events`.
+
+Every email comes from the platform address (`EMAIL_FROM_ADDRESS`). Under Settings,
+Organization, an administrator sets the display name ("<name> via <app>") and an
+optional reply-to address, and can reword the subject and text of the built-in
+emails; the HTML version is built from that text with values escaped. Each member
+chooses email and in-app delivery per notification kind under My account
+(`notification_catalog`, `notification_preferences`). Approval emails and approval
+reminders follow those choices; invitations always send. Supabase Auth
+confirmation mail remains controlled by Supabase Auth.
 
 ## Running locally
 

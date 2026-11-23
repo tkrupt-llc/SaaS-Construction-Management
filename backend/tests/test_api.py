@@ -227,6 +227,7 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/health"), ("POST", "/signup"),
         ("GET", "/openapi.json"), ("GET", "/docs"),
         ("GET", "/docs/oauth2-redirect"), ("GET", "/redoc"),
+        ("POST", "/webhooks/ses/events"),
     }
     authenticated_without_membership = {
         ("POST", "/organizations"),
@@ -293,6 +294,10 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("POST", "/projects/{project_id}/budget/submit"),
         ("GET", "/budget-health"),
         ("GET", "/projects/{project_id}/tasks"),
+        ("GET", "/email-settings"),
+        ("GET", "/email-settings/templates"),
+        ("GET", "/email-settings/notifications"),
+        ("PUT", "/email-settings/notifications/{key}"),
         ("POST", "/projects/{project_id}/tasks"),
         ("PATCH", "/projects/{project_id}/tasks/{task_id}"),
         ("DELETE", "/projects/{project_id}/tasks/{task_id}"),
@@ -306,6 +311,9 @@ def test_api_routes_have_explicit_auth_dependencies(service):
     needs_permission = {
         ("GET", "/organizations/members"): "members.view",
         ("PATCH", "/organizations/me"): "organization.manage",
+        ("PUT", "/email-settings/sender"): "organization.manage",
+        ("PUT", "/email-settings/templates/{template_key}"): "organization.manage",
+        ("DELETE", "/email-settings/templates/{template_key}"): "organization.manage",
         ("POST", "/organizations/holidays"): "organization.manage",
         ("DELETE", "/organizations/holidays/{holiday_id}"): "organization.manage",
         ("POST", "/projects"): "projects.create",

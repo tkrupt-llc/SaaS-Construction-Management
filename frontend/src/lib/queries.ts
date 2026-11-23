@@ -132,11 +132,11 @@ export function useNotifications(token: string, organizationId: string, enabled:
   });
 }
 
-/** Polled, so new reminders show on the bell without a reload. */
+/** Polled every 20 seconds, so new notifications show on the bell without a reload. */
 export function useUnreadCount(token: string, organizationId: string) {
   return useQuery({
     queryKey: ["notifications-unread", organizationId],
-    refetchInterval: 60_000,
+    refetchInterval: 20_000,
     queryFn: async () => (await api.get<{ count: number }>("/notifications/unread-count", { headers: authHeaders(token) })).data.count,
   });
 }

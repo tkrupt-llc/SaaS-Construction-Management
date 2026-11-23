@@ -63,7 +63,9 @@ def reminders(service, run_id) -> list[dict]:
 
 
 def notifications(service, run_id) -> list[dict]:
-    return service.table("notifications").select("user_id,title,is_read").eq("reference_id", run_id).execute().data
+    """The reminder entries only: approval requests now also add a "Waiting for your approval" entry."""
+    return (service.table("notifications").select("user_id,title,is_read").eq("reference_id", run_id)
+            .eq("notification_type", "approval_reminder").execute().data)
 
 
 def test_reminder_the_day_before(service, org, pm, colleague, requester):
@@ -130,7 +132,7 @@ def test_notifications_api(service, org, pm, requester):
     run = started_with_due(service, org, requester, today(service, org) - timedelta(days=1))
     enqueue(service)
     listed = api.get("/notifications", headers=headers(pm.client)).json()
-    mine = [n for n in listed if n["reference_id"] == run["id"]]
+    mine = [n for n in listed if n["reference_id"] == run["id"] and n["notification_type"] == "approval_reminder"]
     assert len(mine) == 1 and mine[0]["is_read"] is False and mine[0]["reference_type"] == "approval_run"
     count = api.get("/notifications/unread-count", headers=headers(pm.client)).json()["count"]
     assert count >= 1
