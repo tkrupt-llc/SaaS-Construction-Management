@@ -78,6 +78,10 @@ New Supabase project: enable the `pg_cron` extension first, then run the runner
 against it. It refuses to run on a non-empty, untracked database; for a database
 already built from these files, run `--baseline` once.
 
+A step can need more than one approval (`approval_steps.approvals_needed`): 1, a
+number up to 10, or 0 for everyone who holds the role. `fn_step_approvals_needed` caps it
+at the people able to approve at that moment, each person counts once, and one rejection
+ends the request.
 ### Projects
 
 A member sees a project when they are on its team, or when their role holds View
@@ -141,6 +145,8 @@ Approval writes `budget_adjustments`; only additional funding raises the project
 An approved budget takes new lines at zero, funded by a change request, and each line's
 panel shows its history (`fn_budget_line_history`): the original amount, approved
 changes and forecast entries.
+Editors can save a named snapshot of an approved budget (`budget_snapshots`, append-only)
+and compare it line by line with the budget now.
 
 ### Schedule
 

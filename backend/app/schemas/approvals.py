@@ -23,6 +23,8 @@ class ApprovalStepIn(BaseModel):
     # Days to complete the step once it is current; None = no time limit.
     due_days: int | None = Field(default=None, ge=1, le=365)
     due_day_type: Literal["business", "calendar"] | None = None
+    # Approvals the step needs: 1 to 10, or 0 for everyone who holds the role (Task 7.11).
+    approvals_needed: int = Field(default=1, ge=0, le=10)
 
     @model_validator(mode="after")
     def one_approver(self):
@@ -32,6 +34,8 @@ class ApprovalStepIn(BaseModel):
             raise ValueError("A step's upper amount must be more than its lower one.")
         if (self.due_days is None) != (self.due_day_type is None):
             raise ValueError("Give both the days to complete and whether they are business or calendar days.")
+        if self.approver_user_id is not None and self.approvals_needed != 1:
+            raise ValueError("A step for one person needs one approval.")
         return self
 
 

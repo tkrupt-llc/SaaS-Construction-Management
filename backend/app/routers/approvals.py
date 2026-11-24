@@ -17,7 +17,7 @@ RUN_FIELDS = ("id,process_key,subject_id,project_id,title,requested_amount,curre
               "awaiting_clarification,submitted_by,submitted_at,finished_at")
 STEP_FIELDS = ("position,name,approver_role,approver_user_id,approver_project_role_id,applies_above,applies_up_to,"
                "allowed_actions,"
-               "due_days,due_day_type")
+               "due_days,due_day_type,approvals_needed")
 OPEN = ("pending", "on_hold")
 
 
@@ -117,7 +117,8 @@ def save_rules(process_key: str, body: ApprovalChainSave, ctx: Context = Depends
               "applies_above": float(step.applies_above) if step.applies_above is not None else None,
               "applies_up_to": float(step.applies_up_to) if step.applies_up_to is not None else None,
               "allowed_actions": step.allowed_actions,
-              "due_days": step.due_days, "due_day_type": step.due_day_type} for step in body.steps]
+              "due_days": step.due_days, "due_day_type": step.due_day_type,
+              "approvals_needed": step.approvals_needed} for step in body.steps]
     _rpc("fn_save_approval_chain", {
         "p_organization_id": ctx.organization_id, "p_process_key": process_key,
         "p_project_id": str(body.project_id) if body.project_id else None, "p_steps": steps, "p_actor": ctx.user_id,
@@ -199,6 +200,13 @@ def _is_approver(ctx: Context, step: dict, project_id: str | None) -> bool:
                                              "p_project_id": project_id, "p_user": ctx.user_id}))
 
 
+def _needed(run_id: str, step: dict) -> int:
+    """How many approvals the current step needs, capped at the people able to give them."""
+    if step["approvals_wanted"] == 1:
+        return 1
+    return get_service_client().rpc("fn_step_approvals_needed", {"p_run_id": run_id, "p_position": step["position"]}).execute().data
+
+
 def _request(ctx: Context, run_id: UUID) -> dict:
     """One request with its steps and full history, for the submitter, anyone who
     approves one of its steps, or those who manage approvals. Anyone else: not found."""
@@ -210,7 +218,7 @@ def _request(ctx: Context, run_id: UUID) -> dict:
     run = runs[0]
     steps = (db.table("approval_run_steps")
              .select("position,name,approver_role,approver_user_id,approver_project_role_id,allowed_actions,status,approved_amount,decided_by,decided_at,"
-                     "due_days,due_day_type,due_on,paused_on")
+                     "due_days,due_day_type,due_on,paused_on,approvals_wanted,approvals_given")
              .eq("run_id", run["id"]).order("position").execute().data)
     approver_of = [s for s in steps if _is_approver(ctx, s, run["project_id"])]
     if run["submitted_by"] != ctx.user_id and not approver_of and not ctx.can("approvals.manage"):
@@ -236,10 +244,18 @@ def _request(ctx: Context, run_id: UUID) -> dict:
     can_decide = bool(open_ and current and current in approver_of and not (separation and own))
     # Why the step cannot approve right now, as fn_decide_approval checks it.
     approve_blocked = None
-    if can_decide and run["awaiting_clarification"]:
+    approved_by_me = bool(current) and any(
+        d["position"] == current["position"] and d["actor"] == ctx.user_id
+        and d["action"] in ("approved", "partial_approved", "amount_adjusted") for d in decisions[
+            max([i + 1 for i, d in enumerate(decisions) if d["action"] == "reassigned"
+                 and current and d["position"] == current["position"]], default=0):])
+    if can_decide and approved_by_me:
+        approve_blocked = "You have approved this step. It's waiting for the other approvals."
+    elif can_decide and run["awaiting_clarification"]:
         approve_blocked = "Clarification requested: waiting for the submitter to respond."
     elif can_decide and setting("approvals.one_step_per_person") is True and any(
-            s["status"] == "approved" and s["decided_by"] == ctx.user_id for s in steps):
+            d["actor"] == ctx.user_id and d["action"] in ("approved", "partial_approved", "amount_adjusted")
+            and d["position"] is not None and d["position"] < current["position"] for d in decisions):
         approve_blocked = "You approved an earlier step, so someone else must approve this one."
     # The same limit as fn_approval_max_amount: what an adjusted approval may go up to.
     max_amount = None
@@ -252,7 +268,13 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         "has_amount": process["has_amount"],
         "submitted_by_name": people.get(run["submitted_by"], ""),
         "steps": [{**s, "approver_label": _approver_label(s, roles, people),
-                   "decided_by_name": people.get(s["decided_by"])} for s in steps],
+                   "decided_by_name": people.get(s["decided_by"]),
+                   "approvals_needed": _needed(run["id"], s) if s["status"] == "current" else
+                   (s["approvals_given"] or 1),
+                   "approved_by_names": [people.get(d["actor"], "") for d in decisions
+                                         if d["position"] == s["position"]
+                                         and d["action"] in ("approved", "partial_approved", "amount_adjusted")]}
+                  for s in steps],
         "history": [{**d, "actor_name": people.get(d["actor"]) if d["actor"] else None,
                      "on_behalf_of_name": people.get(d["on_behalf_of"]) if d["on_behalf_of"] else None,
                      "assigned_to_name": people.get(d["assigned_to"]) if d["assigned_to"] else None}

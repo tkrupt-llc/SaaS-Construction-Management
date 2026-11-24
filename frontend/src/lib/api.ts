@@ -182,6 +182,8 @@ export type ApprovalStepRule = {
   /** Days to complete the step once it is current; null = no time limit. */
   due_days: number | null;
   due_day_type: ApprovalDayType | null;
+  /** Approvals the step needs: 1 to 10, or 0 for everyone who holds the role. */
+  approvals_needed: number;
   approver_label: string;
   /** A named approver who is no longer an active member. */
   approver_inactive: boolean;
@@ -236,6 +238,8 @@ export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current
     position: number; name: string; approver_label: string; allowed_actions: ApprovalAction[];
     status: "waiting" | "current" | "approved"; approved_amount: number | null;
     decided_by_name: string | null; decided_at: string | null;
+    /** Approvals given at this step, how many it needs, and who gave them. */
+    approvals_given: number; approvals_needed: number; approved_by_names: string[];
   }[];
   history: {
     id: string; position: number | null; action: string; amount: number | null; notes: string | null;

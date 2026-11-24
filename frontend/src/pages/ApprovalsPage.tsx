@@ -176,9 +176,11 @@ function RequestPanel({ id, organization, token, onClose }: {
                   <span className="cell-title">{step.name}</span>
                   <span className="cell-meta">
                     {step.status === "approved"
-                      ? `Approved by ${step.decided_by_name ?? "—"}${request.has_amount ? ` · ${money(step.approved_amount)}` : ""}`
+                      ? `Approved by ${step.approved_by_names.length > 1 ? step.approved_by_names.join(", ") : step.decided_by_name ?? "—"}${request.has_amount ? ` · ${money(step.approved_amount)}` : ""}`
                       : step.status === "current" && (request.status === "pending" || request.status === "on_hold")
-                        ? `Waiting on ${step.approver_label}`
+                        ? step.approvals_needed > 1
+                          ? `${step.approvals_given} of ${step.approvals_needed} approvals from ${step.approver_label}${step.approved_by_names.length ? ` · approved by ${step.approved_by_names.join(", ")}` : ""}`
+                          : `Waiting on ${step.approver_label}`
                         : step.approver_label}
                   </span>
                 </div>

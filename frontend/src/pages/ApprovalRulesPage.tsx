@@ -119,6 +119,7 @@ export function ApprovalRulesList({ organization, token, canViewMembers, project
                     </span>
                     <span className="cell-meta">
                       {step.approver_label}
+                      {step.approvals_needed !== 1 && ` · ${neededText(step.approvals_needed)}`}
                       {p.has_amount && ` · ${rangeText({ above: step.applies_above, upTo: step.applies_up_to }, money)}`}
                       {step.due_days !== null && ` · within ${dueText(step.due_days, step.due_day_type!)}`}
                       {step.allowed_actions.length > 0 && ` · can also ${step.allowed_actions.map((a) => ACTION_LABELS[a].toLowerCase()).join(", ")}`}
@@ -148,7 +149,13 @@ type DraftStep = {
   dueDays: string;
   dueType: ApprovalDayType;
   actions: ApprovalAction[];
+  /** Approvals needed: "1" to "10", or "0" for everyone who holds the role. */
+  needed: string;
 };
+
+function neededText(needed: number) {
+  return needed === 0 ? "everyone with the role approves" : `${needed} approvals needed`;
+}
 
 function dueText(days: number, type: ApprovalDayType) {
   return `${days} ${type} day${days === 1 ? "" : "s"}`;
@@ -173,6 +180,7 @@ function ChainEditor({ process, organization, token, canViewMembers, projectId, 
     dueDays: s.due_days === null ? "" : String(s.due_days),
     dueType: s.due_day_type ?? "business",
     actions: s.allowed_actions,
+    needed: String(s.approvals_needed ?? 1),
   })));
 
   const save = useMutation({
@@ -188,6 +196,7 @@ function ChainEditor({ process, organization, token, canViewMembers, projectId, 
         due_days: s.dueDays === "" ? null : Number(s.dueDays),
         due_day_type: s.dueDays === "" ? null : s.dueType,
         allowed_actions: s.actions,
+        approvals_needed: s.approver.startsWith("user:") ? 1 : Number(s.needed),
       })),
     }, { headers: authHeaders(token) })).data,
     onSuccess: () => {
@@ -203,7 +212,7 @@ function ChainEditor({ process, organization, token, canViewMembers, projectId, 
     setSteps(next);
   };
   const add = () => setSteps([...steps, {
-    id: nextDraftId++, name: "", approver: "role:admin", appliesAbove: "", appliesUpTo: "", dueDays: "", dueType: "business", actions: process?.actions ?? [],
+    id: nextDraftId++, name: "", approver: "role:admin", appliesAbove: "", appliesUpTo: "", dueDays: "", dueType: "business", actions: process?.actions ?? [], needed: "1",
   }]);
 
   // A named approver who has left still shows, so the rule can be seen and changed.
@@ -265,6 +274,17 @@ function ChainEditor({ process, organization, token, canViewMembers, projectId, 
                           ))}
                         </optgroup>
                       )}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Approvals needed</span>
+                    <select className="input select" value={step.approver.startsWith("user:") ? "1" : step.needed}
+                      disabled={step.approver.startsWith("user:")}
+                      title={step.approver.startsWith("user:") ? "A step for one person needs one approval" : undefined}
+                      onChange={(e) => update(step.id, { needed: e.target.value })}>
+                      <option value="1">Any one</option>
+                      {[2, 3, 4, 5].map((n) => <option key={n} value={String(n)}>{n} people</option>)}
+                      <option value="0">Everyone with the role</option>
                     </select>
                   </label>
                 </div>
