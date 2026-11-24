@@ -464,6 +464,31 @@ export type BudgetHealthRow = {
   over_budget: boolean;
 };
 
+export type VendorContact = { id: string; full_name: string; email: string; phone: string | null; is_primary: boolean };
+
+export type VendorRow = {
+  id: string;
+  company_name: string;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zip_code: string | null;
+  license_number: string | null;
+  license_expires_on: string | null;
+  insurance_expires_on: string | null;
+  rating_performance: number | null;
+  rating_quality: number | null;
+  rating_payment: number | null;
+  rating_note: string | null;
+  is_active: boolean;
+  trades: { id: string; name: string }[];
+  contacts: VendorContact[];
+};
+
+/** A starter trade, or the company's own (is_own). */
+export type TradeRow = { id: string; name: string; is_own: boolean; is_active: boolean; in_use: boolean };
+
 export type TaxCodeRow = {
   id: string;
   name: string;

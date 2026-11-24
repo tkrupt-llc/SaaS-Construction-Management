@@ -14,7 +14,7 @@ api = TestClient(app)
 EXPECTED = {
     "executive": {"members.view", "projects.view_all", "audit.view"},
     "development_manager": {"members.view", "projects.view_all", "projects.create"},
-    "procurement_manager": {"members.view", "projects.view_all"},
+    "procurement_manager": {"members.view", "projects.view_all", "vendors.manage"},
     "cost_controller": {"members.view", "projects.view_all", "cost_codes.manage"},
     "finance_manager": {"members.view", "projects.view_all", "cost_codes.manage"},
     "site_engineer": {"members.view"},

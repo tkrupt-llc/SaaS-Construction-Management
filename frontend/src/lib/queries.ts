@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  api, authHeaders, type AppNotification, type BudgetDetail, type BudgetHealthRow, type ProjectTax, type TaxCodeRow, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role, type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView, type CostCodeRow, type CostTypeRow, type ProjectCostCodeRow, type WbsItemRow,
+  api, authHeaders, type AppNotification, type BudgetDetail, type BudgetHealthRow, type ProjectTax, type TaxCodeRow, type TradeRow, type VendorRow, type ApprovalProcessRules, type ApprovalRequest, type Delegation, type Holiday, type ApprovalRequestRow, type MemberMfa, type MyOrganization, type OrganizationMember, type PendingInvitation, type Permission, type Role, type ProjectDetail, type ProjectRole, type ProjectRow, type ProjectStatus, type ProjectType, type SecurityPolicy, type SettingView, type CostCodeRow, type CostTypeRow, type ProjectCostCodeRow, type WbsItemRow,
 } from "./api";
 import { supabase } from "./supabase";
 
@@ -213,6 +213,20 @@ export function useBudgetHealth(token: string, organizationId: string) {
   return useQuery({
     queryKey: ["budget-health", organizationId],
     queryFn: async () => (await api.get<BudgetHealthRow[]>("/budget-health", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useVendors(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["vendors", organizationId],
+    queryFn: async () => (await api.get<VendorRow[]>("/vendors", { headers: authHeaders(token) })).data,
+  });
+}
+
+export function useTrades(token: string, organizationId: string) {
+  return useQuery({
+    queryKey: ["trades", organizationId],
+    queryFn: async () => (await api.get<TradeRow[]>("/trades", { headers: authHeaders(token) })).data,
   });
 }
 

@@ -134,7 +134,7 @@ def _seed(service: Client, t: Tenant, label: str) -> None:
                             "recorded_by": t.user_id})
     trade = service.table("trades").select("id").limit(1).execute().data
     if not trade:  # trades is a global table with no seed data yet; create one for the tests
-        trade = service.table("trades").insert({"name": "Test Trade", "phase": "both"}).execute().data
+        trade = service.table("trades").insert({"name": "Test Trade"}).execute().data
     if trade:
         put("tasks", {"project_id": t.project_id, "trade_id": trade[0]["id"], "name": f"Task {label}",
                       "phase": "development", "bid_type": "competitive", "created_by": t.user_id})

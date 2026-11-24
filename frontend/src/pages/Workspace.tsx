@@ -20,10 +20,12 @@ import { ApprovalsPage } from "./ApprovalsPage";
 import { PROJECT_STATUS, ProjectsPage } from "./ProjectsPage";
 import { ProjectSetupPage } from "./ProjectSetupPage";
 import { CostCodesPage } from "./CostCodesPage";
+import { TradesPage } from "./TradesPage";
+import { VendorsPage } from "./VendorsPage";
 import { SecurityPage } from "./SecurityPage";
 import { TeamPage } from "./TeamPage";
 
-export type Section = "overview" | "approvals" | "projects" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "approval_rules" | "security" | "account";
+export type Section = "overview" | "approvals" | "projects" | "vendors" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
 export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string }
@@ -33,11 +35,13 @@ const PAGES: Record<Section, { label: string; icon: IconName }> = {
   overview: { label: "Overview", icon: "home" },
   approvals: { label: "Approvals", icon: "inbox" },
   projects: { label: "Projects", icon: "folder" },
+  vendors: { label: "Vendors", icon: "users" },
   organization: { label: "Organization", icon: "building" },
   team: { label: "Team", icon: "users" },
   roles: { label: "Roles", icon: "shield" },
   project_setup: { label: "Project setup", icon: "folder" },
   cost_codes: { label: "Cost codes", icon: "file" },
+  trades: { label: "Trades", icon: "layers" },
   approval_rules: { label: "Approval rules", icon: "layers" },
   security: { label: "Security", icon: "lock" },
   account: { label: "My account", icon: "users" },
@@ -52,11 +56,13 @@ const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
   { id: "overview", group: "Workspace" },
   { id: "approvals", group: "Workspace" },
   { id: "projects", group: "Workspace" },
+  { id: "vendors", group: "Workspace" },
   { id: "organization", group: "Settings", permission: "organization.manage" },
   { id: "team", group: "Settings", permission: "members.view" },
   { id: "roles", group: "Settings", permission: "roles.manage" },
   { id: "project_setup", group: "Settings", permission: "projects.setup" },
   { id: "cost_codes", group: "Settings", permission: "cost_codes.manage" },
+  { id: "trades", group: "Settings", permission: "vendors.manage" },
   { id: "approval_rules", group: "Settings", permission: "approvals.manage" },
   { id: "security", group: "Settings", permission: "security.manage" },
 ];
@@ -163,6 +169,8 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
           {current === "projects" && <ProjectsPage organization={organization} token={token} can={can}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "project_setup" && <ProjectSetupPage organization={organization} token={token} />}
+          {current === "vendors" && <VendorsPage organization={organization} token={token} canManage={can("vendors.manage")} />}
+          {current === "trades" && <TradesPage organization={organization} token={token} />}
           {current === "cost_codes" && <CostCodesPage organization={organization} token={token} />}
           {current === "approval_rules" && <ApprovalRulesPage organization={organization} token={token} canViewMembers={can("members.view")} />}
           {current === "security" && <SecurityPage organization={organization} token={token} userId={session.user.id} onOpenAccount={() => go("account")} />}

@@ -148,6 +148,21 @@ changes and forecast entries.
 Editors can save a named snapshot of an approved budget (`budget_snapshots`, append-only)
 and compare it line by line with the budget now.
 
+### Trades
+
+Trades group vendors and bids. A starter list (`trades` with no organization) is shared by
+every company; a company adds its own and turns off starter trades
+(`organization_hidden_trades`) under Settings, Trades, with Manage vendors. Vendors
+themselves belong to one company.
+
+### Vendors
+
+The Vendors page lists the company's vendors with trades, contacts, rating, license and
+insurance dates (yellow within 30 days of expiry, red once past). Every member reads them;
+Manage vendors edits. `fn_save_vendor` saves a vendor with its trades and contacts. A
+vendor is turned off rather than deleted. Its documents are for Manage vendors only, in a
+private bucket opened through links that last a minute.
+
 ### Schedule
 
 A project's Schedule tab lists tasks with dates, and optionally a phase, work breakdown
