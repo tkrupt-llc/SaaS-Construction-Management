@@ -24,7 +24,9 @@ Option A plus one fix, agreed with the user on 2026-11-23.
 - **History** comes from what is already recorded: the approval, `budget_adjustments`
   (with the approver of the change request) and forecast entries in `audit_log`.
 - **New lines on an approved budget** start at zero, not while the budget is in review.
-- **Not built:** snapshots, reopening an approved budget, company lock rules. Add if
+- **Snapshots** (added on the user's request the same day): a named, read-only copy of an
+  approved budget's lines and totals, compared line by line with the budget now.
+- **Not built:** reopening an approved budget, company lock rules. Add if
   pilots ask (developers reporting to lenders are the likeliest). Record in v1.9.
 
 ## Data and API

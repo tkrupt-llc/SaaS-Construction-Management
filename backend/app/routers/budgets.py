@@ -1,13 +1,13 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from postgrest.exceptions import APIError
 
 from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
 from ..permissions import require_member, require_visible_project
-from ..schemas.budgets import (BudgetChangeIn, BudgetForecastIn, BudgetLineContingencyIn, BudgetLinesIn,
+from ..schemas.budgets import (BudgetChangeIn, BudgetForecastIn, BudgetLineContingencyIn, BudgetLinesIn, BudgetSnapshotIn,
                                BudgetLineUpdate)
 
 # Task 7.5: project budgets. Whoever can edit the project builds and submits a
@@ -77,6 +77,34 @@ def budget_line_history(project_id: UUID, line_id: UUID, ctx: Context = Depends(
     """The line's original amount, approved changes and forecast entries, oldest first."""
     require_visible_project(ctx, project_id)
     return _rpc("fn_budget_line_history", _params(ctx, project_id, p_line_id=str(line_id)))
+
+
+def _snapshots(ctx: Context, project_id: UUID, snapshot_id: UUID | None = None) -> list:
+    return _rpc("fn_budget_snapshots", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id),
+                                        "p_snapshot_id": str(snapshot_id) if snapshot_id else None})
+
+
+@router.get("/projects/{project_id}/budget/snapshots")
+def list_budget_snapshots(project_id: UUID, ctx: Context = Depends(require_member)):
+    """Saved copies of the approved budget, newest first, without their lines."""
+    require_visible_project(ctx, project_id)
+    return _snapshots(ctx, project_id)
+
+
+@router.post("/projects/{project_id}/budget/snapshots", status_code=201)
+def take_budget_snapshot(project_id: UUID, body: BudgetSnapshotIn, ctx: Context = Depends(require_member)):
+    _rpc("fn_take_budget_snapshot", _params(ctx, project_id, p_name=body.name))
+    return _snapshots(ctx, project_id)
+
+
+@router.get("/projects/{project_id}/budget/snapshots/{snapshot_id}")
+def get_budget_snapshot(project_id: UUID, snapshot_id: UUID, ctx: Context = Depends(require_member)):
+    """One snapshot with its lines, to compare with the budget today."""
+    require_visible_project(ctx, project_id)
+    found = _snapshots(ctx, project_id, snapshot_id)
+    if not found:
+        raise HTTPException(404, "Snapshot not found")
+    return found[0]
 
 
 @router.put("/projects/{project_id}/budget/lines/{line_id}/contingency")

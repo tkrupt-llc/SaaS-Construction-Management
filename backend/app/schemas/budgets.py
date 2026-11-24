@@ -34,6 +34,10 @@ class BudgetForecastIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class BudgetSnapshotIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
 class BudgetLineContingencyIn(BaseModel):
     is_contingency: bool
 

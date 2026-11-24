@@ -700,3 +700,6 @@ code, .mono { font-family: var(--font-mono); }
 .line-history li { border-left: 2px solid var(--border); padding-left: 12px; }
 .line-history .cell-title { display: flex; justify-content: space-between; gap: 12px; }
 .line-history-amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* Task 7.8: saving a budget snapshot. */
+.snapshot-form { display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--border); }
