@@ -42,11 +42,11 @@ def me(member) -> dict:
 def test_admin_creates_edits_and_deletes_a_role(org):
     h = headers(org.client)
     created = api.post("/roles", headers=h, json={
-        "name": "Cost Controller", "description": "Budgets and costs", "permissions": ["members.view"],
+        "name": "Cost Analyst", "description": "Budgets and costs", "permissions": ["members.view"],
     })
     assert created.status_code == 201, created.text
     role = created.json()
-    assert role["key"] == "cost_controller" and role["permissions"] == ["members.view"]
+    assert role["key"] == "cost_analyst" and role["permissions"] == ["members.view"]
     assert role["member_count"] == 0 and role["is_system"] is False
 
     updated = api.patch(f"/roles/{role['id']}", headers=h, json={
@@ -54,11 +54,11 @@ def test_admin_creates_edits_and_deletes_a_role(org):
     })
     assert updated.status_code == 200, updated.text
     assert updated.json()["name"] == "Cost Control"
-    assert updated.json()["key"] == "cost_controller"  # the key never changes
+    assert updated.json()["key"] == "cost_analyst"  # the key never changes
     assert updated.json()["permissions"] == ["audit.view", "members.view"]
 
     assert api.delete(f"/roles/{role['id']}", headers=h).status_code == 204
-    assert "cost_controller" not in roles_by_key(org)
+    assert "cost_analyst" not in roles_by_key(org)
 
 
 def test_role_validation(org):
