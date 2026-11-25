@@ -92,6 +92,27 @@ def render(template: str, values: dict, override: dict | None = None) -> Rendere
             [f"{v['inviter_name']} invited you to join {v['organization_name']} as {v['role_name']} on {APP_NAME}.",
              "Use the link below to create your account or sign in, then accept the invitation."],
             ("Accept the invitation", v["accept_url"]))
+    if template == "bid_invitation":
+        return _build(
+            f"{v.get('organization_name', '')} invites you to bid: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} invites you to bid on {v.get('package_name', '')} for {v.get('project_name', '')}.",
+             f"Bids are due by {v.get('deadline', '')}.",
+             "The link below shows the scope and files. It is personal to you, so please do not forward it."],
+            ("View the bid package", v["accept_url"]))
+    if template == "bid_deadline_changed":
+        return _build(
+            f"New bid deadline: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} changed the deadline for {v.get('package_name', '')} on {v.get('project_name', '')}.",
+             f"Bids are now due by {v.get('deadline', '')}."],
+            ("View the bid package", v["accept_url"]))
+    if template == "bid_cancelled":
+        return _build(
+            f"Bid cancelled: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} cancelled the bid for {v.get('package_name', '')} on {v.get('project_name', '')}.",
+             "You do not need to do anything."], None)
     if template == "approval_waiting":
         return _build(
             f"Waiting for your approval: {v.get('title', '')}",

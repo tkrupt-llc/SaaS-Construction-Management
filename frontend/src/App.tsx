@@ -5,9 +5,20 @@ import { api, authHeaders, getApiError, SESSION_EXPIRED_EVENT } from "./lib/api"
 import { supabase, supabaseConfigured } from "./lib/supabase";
 import { AuthScreen } from "./pages/AuthScreen";
 import { AcceptInvitationScreen, LoadingScreen, SetupRequiredScreen } from "./pages/StatusScreens";
+import { VendorBidPage } from "./pages/VendorBidPage";
 import { Workspace } from "./pages/Workspace";
 
+// A vendor's bid link, /?bid#token. Read once: the page needs no account.
+const isBidLink = new URLSearchParams(location.search).has("bid");
+const bidToken = isBidLink ? location.hash.slice(1) : "";
+// Pasting another link into the same tab changes only the part after #, which does not reload by itself.
+if (isBidLink) window.addEventListener("hashchange", () => location.reload());
+
 function App() {
+  return bidToken ? <VendorBidPage token={bidToken} /> : <SignedInApp />;
+}
+
+function SignedInApp() {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);

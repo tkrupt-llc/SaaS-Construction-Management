@@ -9,7 +9,7 @@ import { SidePanel } from "../components/SidePanel";
 const day = (iso: string) => formatDate(`${iso}T12:00:00`);
 
 /** How close an expiry date is: red once past, yellow within 30 days. */
-function ExpiryMark({ label, date, missing }: { label: string; date: string | null; missing?: boolean }) {
+export function ExpiryMark({ label, date, missing }: { label: string; date: string | null; missing?: boolean }) {
   if (!date) return missing ? <StatusChip tone="grey">{label}: not given</StatusChip> : null;
   const now = new Date();
   const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000);
@@ -18,7 +18,7 @@ function ExpiryMark({ label, date, missing }: { label: string; date: string | nu
   return null;
 }
 
-function average(v: VendorRow): string | null {
+export function average(v: VendorRow): string | null {
   const scores = [v.rating_performance, v.rating_quality, v.rating_payment].filter((s): s is number => s !== null);
   return scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : null;
 }

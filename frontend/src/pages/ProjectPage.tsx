@@ -9,15 +9,16 @@ import { formatDate } from "../lib/format";
 import { SettingsForm } from "../components/SettingsForm";
 import { SidePanel } from "../components/SidePanel";
 import { ApprovalRulesList } from "./ApprovalRulesPage";
+import { ProjectBidsTab } from "./ProjectBidsTab";
 import { ProjectBudgetTab } from "./ProjectBudgetTab";
 import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
 import { ProjectScheduleTab } from "./ProjectScheduleTab";
 import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 
-type Tab = "overview" | "phases" | "budget" | "schedule" | "team" | "settings";
+type Tab = "overview" | "phases" | "budget" | "bids" | "schedule" | "team" | "settings";
 
-/** One project: its details, work phases, budget, team and settings. */
+/** One project: its details, work phases, budget, bids, team and settings. */
 export function ProjectPage({ organization, token, projectId, can, onBack }: {
   organization: Organization; token: string; projectId: string; can: (permission: string) => boolean; onBack: () => void;
 }) {
@@ -45,6 +46,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
     { id: "overview", label: "Overview" },
     { id: "phases", label: "Phases" },
     { id: "budget", label: "Budget" },
+    { id: "bids", label: "Bids" },
     { id: "schedule", label: "Schedule" },
     { id: "team", label: `Team (${project.team.length})` },
     { id: "settings", label: "Settings" },
@@ -84,6 +86,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
         </div>
       )}
       {tab === "budget" && <ProjectBudgetTab project={project} organization={organization} token={token} />}
+      {tab === "bids" && <ProjectBidsTab project={project} organization={organization} token={token} />}
       {tab === "schedule" && <ProjectScheduleTab project={project} organizationId={organization.id} token={token} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}

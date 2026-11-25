@@ -1,0 +1,229 @@
+import hashlib
+import logging
+import re
+import secrets
+import uuid
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from postgrest.exceptions import APIError
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
+
+from ..config import get_settings
+from ..context import Context
+from ..db import get_service_client
+from ..errors import db_error
+from ..permissions import require_member, require_visible_project
+
+# Task 8.4, simplified: bid packages and invitations. Project editors, and Manage vendors
+# on projects they see, run bidding (checked in the database functions); the team reads.
+router = APIRouter(prefix="/projects/{project_id}/bids", tags=["bids"])
+# The vendor's side: no login, only the link from the email. The token travels in the
+# request body, and after # in the link, so it stays out of server logs.
+public_router = APIRouter(prefix="/vendor-bids", tags=["vendor bids"])
+log = logging.getLogger(__name__)
+BUCKET = "bid-files"
+MAX_BYTES = 25 * 1024 * 1024
+LINK_SECONDS = 60
+PDF_PNG_JPG = ((b"%PDF-", "pdf", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
+               (b"\xff\xd8\xff", "jpg", "image/jpeg"))
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+class PackageIn(BaseModel):
+    """On an update, only the fields sent change."""
+    name: str | None = Field(default=None, max_length=200)
+    scope: str | None = Field(default=None, max_length=20000)
+    trade_id: UUID | None = None
+    deadline: AwareDatetime | None = None
+    line_ids: list[UUID] = Field(default_factory=list, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def one_line(cls, value: str | None) -> str | None:
+        if value is not None and ("\n" in value or "\r" in value):
+            raise ValueError("The name must be one line")
+        return value
+
+
+class InviteIn(BaseModel):
+    vendor_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class DeadlineIn(BaseModel):
+    deadline: AwareDatetime
+
+
+class LinkIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+def _rpc(name: str, params: dict):
+    try:
+        return get_service_client().rpc(name, params).execute().data
+    except APIError as exc:
+        raise db_error(exc) from exc
+
+
+def _params(ctx: Context, project_id: UUID, **extra) -> dict:
+    return {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id), **extra, "p_actor": ctx.user_id}
+
+
+def _packages(ctx: Context, project_id: UUID) -> dict:
+    return _rpc("fn_bid_packages", _params(ctx, project_id))
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _link() -> dict:
+    token = secrets.token_urlsafe(32)
+    return {"token_hash": _hash(token), "link": f"{get_settings().frontend_url}/?bid#{token}"}
+
+
+def _bucket():
+    return get_service_client().storage.from_(BUCKET)
+
+
+def _remove(paths: list[str]) -> None:
+    if paths:
+        try:
+            _bucket().remove(paths)
+        except Exception:  # an unlisted file is harmless; nobody can reach it
+            log.exception("Could not remove bid files from storage")
+
+
+def _signed(path: str, name: str) -> dict:
+    try:
+        return {"url": _bucket().create_signed_url(path, LINK_SECONDS, {"download": name})["signedURL"]}
+    except Exception as exc:
+        log.exception("Bid file link failed")
+        raise HTTPException(502, "The file could not be opened. Try again.") from exc
+
+
+@router.get("")
+def list_packages(project_id: UUID, ctx: Context = Depends(require_member)):
+    """The project's packages with their lines, files and invitations, newest first."""
+    require_visible_project(ctx, project_id)
+    return _packages(ctx, project_id)
+
+
+@router.post("", status_code=201)
+def create_package(project_id: UUID, body: PackageIn, ctx: Context = Depends(require_member)):
+    saved = _rpc("fn_save_bid_package", _params(ctx, project_id, p_package_id=None,
+                                                p_data=body.model_dump(mode="json", exclude_unset=True)))
+    return {"id": saved, **_packages(ctx, project_id)}
+
+
+@router.patch("/{package_id}")
+def update_package(project_id: UUID, package_id: UUID, body: PackageIn, ctx: Context = Depends(require_member)):
+    _rpc("fn_save_bid_package", _params(ctx, project_id, p_package_id=str(package_id),
+                                        p_data=body.model_dump(mode="json", exclude_unset=True)))
+    return _packages(ctx, project_id)
+
+
+@router.delete("/{package_id}", status_code=204)
+def delete_package(project_id: UUID, package_id: UUID, ctx: Context = Depends(require_member)):
+    _remove(_rpc("fn_delete_bid_package", _params(ctx, project_id, p_package_id=str(package_id))) or [])
+    return Response(status_code=204)
+
+
+@router.post("/{package_id}/files", status_code=201)
+def upload_file(project_id: UUID, package_id: UUID, file: UploadFile = File(...), ctx: Context = Depends(require_member)):
+    _rpc("fn_save_bid_package", _params(ctx, project_id, p_package_id=str(package_id), p_data={}))  # may they, and is it a draft
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "The file must be 25 MB or smaller")
+    name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", (file.filename or "").strip())[-200:]
+    kind = next(((ext, mime) for start, ext, mime in PDF_PNG_JPG if data.startswith(start)), None)
+    if not kind and data.startswith(b"PK\x03\x04") and name.lower().endswith(".xlsx"):
+        kind = ("xlsx", XLSX)
+    if not kind:
+        raise HTTPException(422, "Upload a PDF, PNG, JPEG or Excel (.xlsx) file")
+    name = name or f"file.{kind[0]}"
+    path = f"{ctx.organization_id}/{package_id}/{uuid.uuid4()}.{kind[0]}"
+    try:
+        _bucket().upload(path, data, {"content-type": kind[1]})
+    except Exception as exc:
+        log.exception("Bid file upload failed")
+        raise HTTPException(502, "The file could not be stored. Try again.") from exc
+    try:
+        _rpc("fn_add_bid_file", _params(ctx, project_id, p_package_id=str(package_id), p_file_name=name,
+                                        p_file_path=path, p_file_size=len(data)))
+    except Exception:
+        _remove([path])
+        raise
+    return _packages(ctx, project_id)
+
+
+@router.get("/{package_id}/files/{file_id}/link")
+def file_link(project_id: UUID, package_id: UUID, file_id: UUID, ctx: Context = Depends(require_member)):
+    """A link to download the file, valid for a minute."""
+    require_visible_project(ctx, project_id)
+    found = (get_service_client().table("bid_package_files").select("file_path,file_name,bid_packages!inner(project_id)")
+             .eq("id", str(file_id)).eq("bid_package_id", str(package_id)).eq("organization_id", ctx.organization_id)
+             .eq("bid_packages.project_id", str(project_id)).execute().data)
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found[0]["file_path"], found[0]["file_name"])
+
+
+@router.delete("/{package_id}/files/{file_id}", status_code=204)
+def delete_file(project_id: UUID, package_id: UUID, file_id: UUID, ctx: Context = Depends(require_member)):
+    _remove([_rpc("fn_delete_bid_file", _params(ctx, project_id, p_package_id=str(package_id), p_file_id=str(file_id)))])
+    return Response(status_code=204)
+
+
+@router.post("/{package_id}/invitations", status_code=201)
+def invite(project_id: UUID, package_id: UUID, body: InviteIn, ctx: Context = Depends(require_member)):
+    """Email each vendor's primary contact a link. All of them, or none."""
+    invites = [{"vendor_id": str(v), **_link()} for v in dict.fromkeys(body.vendor_ids)]
+    _rpc("fn_invite_vendors", _params(ctx, project_id, p_package_id=str(package_id), p_invites=invites))
+    return _packages(ctx, project_id)
+
+
+@router.post("/{package_id}/invitations/{invitation_id}/resend")
+def resend(project_id: UUID, package_id: UUID, invitation_id: UUID, ctx: Context = Depends(require_member)):
+    """A new link to the vendor; the old ones stop working."""
+    link = _link()
+    _rpc("fn_resend_bid_invitation", _params(ctx, project_id, p_package_id=str(package_id),
+                                             p_invitation_id=str(invitation_id), p_token_hash=link["token_hash"],
+                                             p_link=link["link"]))
+    return _packages(ctx, project_id)
+
+
+@router.put("/{package_id}/deadline")
+def change_deadline(project_id: UUID, package_id: UUID, body: DeadlineIn, ctx: Context = Depends(require_member)):
+    """Move an open package's deadline and email every invited vendor."""
+    invitations = (get_service_client().table("bid_invitations").select("id").eq("bid_package_id", str(package_id))
+                   .eq("organization_id", ctx.organization_id).execute().data)
+    links = [{"invitation_id": i["id"], **_link()} for i in invitations]
+    deadline: datetime = body.deadline
+    _rpc("fn_change_bid_deadline", _params(ctx, project_id, p_package_id=str(package_id),
+                                           p_deadline=deadline.isoformat(), p_links=links))
+    return _packages(ctx, project_id)
+
+
+@router.post("/{package_id}/cancel")
+def cancel(project_id: UUID, package_id: UUID, ctx: Context = Depends(require_member)):
+    _rpc("fn_cancel_bid_package", _params(ctx, project_id, p_package_id=str(package_id)))
+    return _packages(ctx, project_id)
+
+
+@public_router.post("/open")
+def open_link(body: LinkIn):
+    """What an invited vendor sees. Nothing about the budget or other vendors."""
+    found = _rpc("fn_open_bid_link", {"p_token_hash": _hash(body.token)})
+    if not found:
+        raise HTTPException(404, "This link is not valid. Use the link in your most recent email.")
+    return found
+
+
+@public_router.post("/files/{file_id}")
+def open_file(file_id: UUID, body: LinkIn):
+    found = _rpc("fn_bid_link_file", {"p_token_hash": _hash(body.token), "p_file_id": str(file_id)})
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found["file_path"], found["file_name"])

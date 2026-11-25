@@ -1,0 +1,372 @@
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, authHeaders, getApiError, type BidPackage, type Organization, type ProjectBids, type ProjectDetail } from "../lib/api";
+import { formatDateTime, formatMoney } from "../lib/format";
+import { useProjectBudget, useTrades, useVendors } from "../lib/queries";
+import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
+import { SidePanel } from "../components/SidePanel";
+import { ExpiryMark, average } from "./VendorsPage";
+
+const STATUS: Record<BidPackage["status"], { label: string; tone: ChipTone }> = {
+  draft: { label: "Draft", tone: "grey" },
+  open: { label: "Open", tone: "blue" },
+  closed: { label: "Closed", tone: "amber" },
+  evaluating: { label: "Evaluating", tone: "amber" },
+  cancelled: { label: "Cancelled", tone: "red" },
+};
+const opened = (p: BidPackage) => p.invitations.filter((i) => i.opened_at).length;
+
+/** An ISO time as a datetime-local value in the browser's time zone, and back. */
+function toLocal(iso: string | null): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
+
+/** Task 8.4: the project's bid packages and the vendors invited to them. */
+export function ProjectBidsTab({ project, organization, token }: {
+  project: ProjectDetail; organization: Organization; token: string;
+}) {
+  const queryClient = useQueryClient();
+  const queryKey = ["project-bids", organization.id, project.id];
+  const query = useQuery({
+    queryKey,
+    queryFn: async () => (await api.get<ProjectBids>(`/projects/${project.id}/bids`, { headers: authHeaders(token) })).data,
+  });
+  const [panel, setPanel] = useState<{ id: string | null } | null>(null);
+  const refresh = async () => {
+    queryClient.invalidateQueries({ queryKey: ["trades", organization.id] });
+    await queryClient.invalidateQueries({ queryKey });
+  };
+
+  if (query.isLoading) return <div className="inline-loading"><Spinner />Loading bids…</div>;
+  if (query.isError || !query.data) return <Notice>{getApiError(query.error)}</Notice>;
+  const { packages, can_edit: canEdit } = query.data;
+  const bid = packages.find((p) => p.id === panel?.id) ?? null;
+
+  return (
+    <Card flush title="Bid packages" description="Work you send to vendors to price."
+      actions={canEdit && (
+        <button type="button" className="btn btn-primary" onClick={() => setPanel({ id: null })}>
+          <Icon name="plus" size={16} />New package
+        </button>
+      )}>
+      {packages.length === 0
+        ? <EmptyState title="No bid packages yet" description="A package has a scope, files and the budget lines it covers." />
+        : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Package</th><th>Trade</th><th>Deadline</th><th>Budget</th><th>Vendors</th><th>Status</th></tr></thead>
+              <tbody>
+                {packages.map((p) => (
+                  <tr key={p.id}>
+                    <td><button type="button" className="row-link" onClick={() => setPanel({ id: p.id })}>{p.name}</button></td>
+                    <td>{p.trade_name ?? "—"}</td>
+                    <td>{p.deadline ? formatDateTime(p.deadline) : "—"}</td>
+                    <td>{p.lines.length ? formatMoney(p.budget, organization.currency) : "—"}</td>
+                    <td>{p.invitations.length ? `${p.invitations.length} invited, ${opened(p)} opened` : "—"}</td>
+                    <td><StatusChip tone={STATUS[p.status].tone}>{STATUS[p.status].label}</StatusChip></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      {panel && (panel.id === null || bid) && (
+        <SidePanel open onOpenChange={(next) => { if (!next) setPanel(null); }} title={bid ? bid.name : "New bid package"}
+          description={bid ? STATUS[bid.status].label : undefined}>
+          <PackageBody key={bid?.id ?? "new"} bid={bid} canEdit={canEdit} project={project} organization={organization} token={token}
+            refresh={refresh} onCreated={(id) => setPanel({ id })} onClose={() => setPanel(null)} />
+        </SidePanel>
+      )}
+    </Card>
+  );
+}
+
+type Refresh = () => Promise<void>;
+type BodyProps = {
+  bid: BidPackage | null; canEdit: boolean; project: ProjectDetail; organization: Organization; token: string;
+  refresh: Refresh; onCreated: (id: string) => void; onClose: () => void;
+};
+
+function PackageBody(props: BodyProps) {
+  const { bid, canEdit, project, organization, token, refresh, onClose } = props;
+  const [dirty, setDirty] = useState(false);
+  const path = `/projects/${project.id}/bids`;
+  const draft = !bid || bid.status === "draft";
+  const live = bid?.status === "open";
+  const remove = useMutation({
+    mutationFn: async () => { await api.delete(`${path}/${bid!.id}`, { headers: authHeaders(token) }); },
+    onSuccess: () => { onClose(); void refresh(); },
+  });
+  const cancel = useMutation({
+    mutationFn: async () => { await api.post(`${path}/${bid!.id}/cancel`, null, { headers: authHeaders(token) }); },
+    onSuccess: refresh,
+  });
+  const error = remove.error ?? cancel.error;
+
+  return (
+    <div className="stack">
+      {canEdit && draft
+        ? <DraftForm {...props} onDirty={setDirty} />
+        : bid && (
+          <dl className="details">
+            <Detail label="Scope" value={bid.scope && <span className="pre-line">{bid.scope}</span>} />
+            <Detail label="Trade" value={bid.trade_name} />
+            <Detail label="Deadline" value={bid.deadline && formatDateTime(bid.deadline)} />
+            <Detail label="Budget lines" value={bid.lines.map((l) => l.label).join(", ")} />
+            <Detail label="Budget" value={bid.lines.length > 0 && formatMoney(bid.budget, organization.currency)} />
+          </dl>
+        )}
+      {bid && <Files bid={bid} editable={canEdit && draft} path={path} token={token} refresh={refresh} />}
+      {bid && !draft && <Invited bid={bid} canEdit={canEdit && live} path={path} token={token} refresh={refresh} />}
+      {bid && canEdit && (draft || live) && (dirty
+        ? <p className="field-hint">Save your changes before inviting vendors.</p>
+        : <InviteVendors key={bid.trade_id ?? ""} bid={bid} path={path} organizationId={organization.id} token={token} refresh={refresh} />)}
+      {bid && canEdit && (live || bid.status === "closed") && (
+        <Deadline key={bid.deadline} bid={bid} path={path} token={token} refresh={refresh} />
+      )}
+      {bid && canEdit && draft && (
+        <div className="btn-row">
+          <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
+            onClick={() => { if (window.confirm(`Delete ${bid.name}?`)) remove.mutate(); }}>Delete package</button>
+        </div>
+      )}
+      {bid && canEdit && (live || bid.status === "closed") && (
+        <div className="btn-row">
+          <button type="button" className="btn btn-danger-ghost btn-sm" disabled={cancel.isPending}
+            onClick={() => { if (window.confirm(`Cancel ${bid.name}? Every invited vendor is emailed.`)) cancel.mutate(); }}>Cancel package</button>
+        </div>
+      )}
+      {error && <Notice>{getApiError(error)}</Notice>}
+    </div>
+  );
+}
+
+function DraftForm({ bid, project, organization, token, refresh, onCreated, onDirty }: BodyProps & { onDirty: (dirty: boolean) => void }) {
+  const trades = useTrades(token, organization.id);
+  const budget = useProjectBudget(token, organization.id, project.id);
+  const [f, setF] = useState({ name: bid?.name ?? "", scope: bid?.scope ?? "", trade_id: bid?.trade_id ?? "", deadline: toLocal(bid?.deadline ?? null) });
+  const [picked, setPicked] = useState<string[]>(bid?.lines.map((l) => l.id) ?? []);
+  const change = (part: Partial<typeof f>) => { setF({ ...f, ...part }); onDirty(true); };
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = { name: f.name.trim(), scope: f.scope, trade_id: f.trade_id || null, deadline: toIso(f.deadline), line_ids: picked };
+      const path = `/projects/${project.id}/bids`;
+      const headers = authHeaders(token);
+      if (!bid) return (await api.post<{ id: string }>(path, body, { headers })).data.id;
+      await api.patch(`${path}/${bid.id}`, body, { headers });
+      return null;
+    },
+    onSuccess: async (id) => {
+      await refresh();
+      onDirty(false);
+      if (id) onCreated(id);
+    },
+  });
+  const lines = budget.data?.budget?.status === "approved" ? budget.data.lines : [];
+  const total = lines.filter((l) => picked.includes(l.id)).reduce((sum, l) => sum + l.revised_amount, 0);
+
+  return (
+    <form onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+      <fieldset className="stack" disabled={save.isPending}>
+        <Field label="Name" value={f.name} maxLength={200} required autoFocus={!bid} onChange={(e) => change({ name: e.target.value })} />
+        <label className="field">
+          <span className="field-label">Scope of work</span>
+          <textarea className="input textarea" rows={5} maxLength={20000} value={f.scope} onChange={(e) => change({ scope: e.target.value })} />
+        </label>
+        <div className="form-grid">
+          <SelectField label="Trade (optional)" value={f.trade_id} hint="Used to suggest vendors" onChange={(e) => change({ trade_id: e.target.value })}>
+            <option value="">No trade</option>
+            {(trades.data ?? []).filter((t) => t.is_active || t.id === f.trade_id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </SelectField>
+          <Field label="Deadline" type="datetime-local" value={f.deadline} hint="Your local time" onChange={(e) => change({ deadline: e.target.value })} />
+        </div>
+        <h3>Budget lines</h3>
+        <p className="field-hint">What this package pays for. Vendors never see the budget.</p>
+        {budget.isError && <Notice>{getApiError(budget.error)}</Notice>}
+        {budget.isSuccess && lines.length === 0 && <p className="field-hint">The project needs an approved budget first.</p>}
+        <div className="bid-lines">
+          {lines.map((l) => (
+            <label key={l.id} className="check-inline">
+              <input type="checkbox" checked={picked.includes(l.id)}
+                onChange={(e) => { setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id)); onDirty(true); }} />
+              <span>{[`${l.cost_code} ${l.cost_code_name}`, l.description, l.phase_name].filter(Boolean).join(" · ")}</span>
+              <span className="grid-spacer" />
+              <span>{formatMoney(l.revised_amount, organization.currency)}</span>
+            </label>
+          ))}
+        </div>
+        {picked.length > 0 && <p className="field-hint">Total budget: {formatMoney(total, organization.currency)}</p>}
+        {save.isError && <Notice>{getApiError(save.error)}</Notice>}
+        <div className="btn-row">
+          <button type="submit" className="btn btn-primary" disabled={!f.name.trim()}>
+            {save.isPending ? <><Spinner />Saving…</> : bid ? "Save draft" : "Create draft"}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+type PartProps = { bid: BidPackage; path: string; token: string; refresh: Refresh };
+
+function Files({ bid, editable, path, token, refresh }: PartProps & { editable: boolean }) {
+  const base = `${path}/${bid.id}/files`;
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      await api.post(base, form, { headers: authHeaders(token) });
+    },
+    onSuccess: refresh,
+  });
+  const open = useMutation({
+    mutationFn: async (id: string) => {
+      window.location.assign((await api.get<{ url: string }>(`${base}/${id}/link`, { headers: authHeaders(token) })).data.url);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => { await api.delete(`${base}/${id}`, { headers: authHeaders(token) }); },
+    onSuccess: refresh,
+  });
+  const error = upload.error ?? open.error ?? remove.error;
+  return (
+    <div className="stack bid-section">
+      <h3>Files for vendors</h3>
+      {bid.files.length === 0 && <p className="field-hint">No files.</p>}
+      <ul className="team-list">
+        {bid.files.map((d) => (
+          <li key={d.id} className="team-row">
+            <div className="person-text">
+              <button type="button" className="row-link" disabled={open.isPending} onClick={() => open.mutate(d.id)}>{d.file_name}</button>
+              <span className="cell-sub">{Math.max(1, Math.round(d.file_size / 1024))} KB</span>
+            </div>
+            {editable && (
+              <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
+                onClick={() => { if (window.confirm(`Remove ${d.file_name}?`)) remove.mutate(d.id); }}>Remove</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editable && (
+        <Field label="Add a file" type="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx" disabled={upload.isPending}
+          hint="PDF, PNG, JPEG or Excel, up to 25 MB. Files are fixed once vendors are invited."
+          onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate(file); e.target.value = ""; }} />
+      )}
+      {upload.isPending && <div className="inline-loading"><Spinner />Uploading…</div>}
+      {error && <Notice>{getApiError(error)}</Notice>}
+    </div>
+  );
+}
+
+function Invited({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: boolean }) {
+  const resend = useMutation({
+    mutationFn: async (id: string) => { await api.post(`${path}/${bid.id}/invitations/${id}/resend`, null, { headers: authHeaders(token) }); },
+    onSuccess: refresh,
+  });
+  return (
+    <div className="stack bid-section">
+      <h3>Invited vendors</h3>
+      <ul className="team-list">
+        {bid.invitations.map((i) => (
+          <li key={i.id} className="team-row">
+            <div className="person-text">
+              <span className="cell-title">{i.vendor_name} <Badge tone={i.opened_at ? "success" : "neutral"}>{i.opened_at ? "Opened" : "Sent"}</Badge></span>
+              <span className="cell-sub">{i.contact_name} · {i.email}{i.sent_at && ` · sent ${formatDateTime(i.sent_at)}`}</span>
+            </div>
+            {canEdit && (
+              <button type="button" className="btn btn-ghost btn-sm" disabled={resend.isPending}
+                onClick={() => { if (window.confirm(`Send ${i.vendor_name} a new link? The old one stops working.`)) resend.mutate(i.id); }}>Resend</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {resend.isError && <Notice>{getApiError(resend.error)}</Notice>}
+    </div>
+  );
+}
+
+function InviteVendors({ bid, path, organizationId, token, refresh }: PartProps & { organizationId: string }) {
+  const vendors = useVendors(token, organizationId);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [all, setAll] = useState(!bid.trade_id);
+  const invite = useMutation({
+    mutationFn: async () => { await api.post(`${path}/${bid.id}/invitations`, { vendor_ids: picked }, { headers: authHeaders(token) }); },
+    onSuccess: () => { setPicked([]); return refresh(); },
+  });
+  const missing = [
+    !bid.scope && "a scope", bid.lines.length === 0 && "a budget line",
+    (!bid.deadline || new Date(bid.deadline) <= new Date()) && "a deadline in the future",
+  ].filter(Boolean);
+  const invited = new Set(bid.invitations.map((i) => i.vendor_id));
+  const inTrade = (v: { trades: { id: string }[] }) => v.trades.some((t) => t.id === bid.trade_id);
+  const choices = (vendors.data ?? [])
+    .filter((v) => v.is_active && !invited.has(v.id) && (all || inTrade(v) || picked.includes(v.id)))
+    .sort((a, b) => Number(inTrade(b)) - Number(inTrade(a)) || Number(average(b) ?? 0) - Number(average(a) ?? 0));
+
+  return (
+    <div className="stack bid-section">
+      <h3>Invite vendors</h3>
+      {missing.length > 0 && <p className="field-hint">Before inviting, add {missing.join(", ")}.</p>}
+      {bid.trade_id && (
+        <label className="check-inline">
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+          Show vendors outside {bid.trade_name} too
+        </label>
+      )}
+      {vendors.isError && <Notice>{getApiError(vendors.error)}</Notice>}
+      {vendors.isSuccess && choices.length === 0 && <p className="field-hint">No {all ? "" : "suggested "}vendors left to invite.</p>}
+      <ul className="team-list">
+        {choices.map((v) => {
+          const contact = v.contacts.find((c) => c.is_primary);
+          return (
+            <li key={v.id} className="team-row">
+              <label className="check-inline">
+                <input type="checkbox" checked={picked.includes(v.id)} disabled={!contact || missing.length > 0}
+                  onChange={(e) => setPicked(e.target.checked ? [...picked, v.id] : picked.filter((id) => id !== v.id))} />
+                <span className="person-text">
+                  <span className="cell-title">{v.company_name}{bid.trade_id && inTrade(v) && <Badge tone="primary">Suggested</Badge>}</span>
+                  <span className="cell-sub">{contact ? contact.email : "Can't be invited yet: add a primary contact with an email on the Vendors page."}{average(v) && ` · rating ${average(v)}`}</span>
+                </span>
+              </label>
+              <span className="vendor-marks">
+                <ExpiryMark label="Insurance" date={v.insurance_expires_on} missing />
+                <ExpiryMark label="License" date={v.license_expires_on} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="btn-row">
+        <button type="button" className="btn btn-primary" disabled={picked.length === 0 || missing.length > 0 || invite.isPending}
+          onClick={() => {
+            if (bid.status !== "draft" || window.confirm("Send the invitations? After this only the deadline can change.")) invite.mutate();
+          }}>
+          {invite.isPending ? <><Spinner />Sending…</> : picked.length > 1 ? `Send ${picked.length} invitations` : "Send invitation"}
+        </button>
+      </div>
+      {invite.isError && <Notice>{getApiError(invite.error)}</Notice>}
+    </div>
+  );
+}
+
+function Deadline({ bid, path, token, refresh }: PartProps) {
+  const [value, setValue] = useState(toLocal(bid.deadline));
+  const save = useMutation({
+    mutationFn: async () => { await api.put(`${path}/${bid.id}/deadline`, { deadline: toIso(value) }, { headers: authHeaders(token) }); },
+    onSuccess: refresh,
+  });
+  return (
+    <form className="stack bid-section" onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
+      <h3>Change the deadline</h3>
+      <Field label="New deadline" type="datetime-local" required value={value} hint="Your local time. Every invited vendor is emailed."
+        onChange={(e) => setValue(e.target.value)} />
+      <div className="btn-row">
+        <button type="submit" className="btn btn-secondary" disabled={save.isPending || !value || value === toLocal(bid.deadline)}>Change deadline</button>
+      </div>
+      {save.isError && <Notice>{getApiError(save.error)}</Notice>}
+    </form>
+  );
+}

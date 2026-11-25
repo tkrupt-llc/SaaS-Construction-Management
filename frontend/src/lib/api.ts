@@ -464,6 +464,25 @@ export type BudgetHealthRow = {
   over_budget: boolean;
 };
 
+export type BidPackage = {
+  id: string;
+  name: string;
+  scope: string;
+  trade_id: string | null;
+  trade_name: string | null;
+  deadline: string | null;
+  status: "draft" | "open" | "closed" | "evaluating" | "cancelled";
+  budget: number;
+  lines: { id: string; label: string; budget: number }[];
+  files: { id: string; file_name: string; file_size: number }[];
+  invitations: {
+    id: string; vendor_id: string; vendor_name: string; contact_name: string; email: string;
+    status: string; sent_at: string | null; opened_at: string | null;
+  }[];
+};
+
+export type ProjectBids = { can_edit: boolean; packages: BidPackage[] };
+
 export type VendorContact = { id: string; full_name: string; email: string; phone: string | null; is_primary: boolean };
 
 export type VendorRow = {

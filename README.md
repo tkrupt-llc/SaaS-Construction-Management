@@ -163,6 +163,13 @@ Manage vendors edits. `fn_save_vendor` saves a vendor with its trades and contac
 vendor is turned off rather than deleted. Its documents are for Manage vendors only, in a
 private bucket opened through links that last a minute.
 
+### Bid packages
+
+A project's Bids tab holds packages: scope, deadline, files (private `bid-files` bucket) and
+lines of the approved budget. Project editors, and Manage vendors, invite vendors by email with
+a link that needs no login and works until the deadline (`magic_link_tokens` holds its hash).
+Vendors see scope and files through `/vendor-bids`, never the budget or other vendors.
+
 ### Schedule
 
 A project's Schedule tab lists tasks with dates, and optionally a phase, work breakdown
