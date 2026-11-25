@@ -9,6 +9,7 @@ import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { Notice, PageHeader, Spinner, StatusChip, type ChipTone } from "../components/ui";
 import { DataGrid, type GridColumn } from "../components/DataGrid";
 import { SidePanel } from "../components/SidePanel";
+import { ApprovalSubject } from "./ApprovalSubject";
 import type { Intent } from "./Workspace";
 
 /** What each optional action is called on buttons and in the rules. */
@@ -167,6 +168,8 @@ function RequestPanel({ id, organization, token, onClose }: {
               </span>
             )}
           </div>
+
+          <ApprovalSubject subject={request.subject} currency={organization.currency} />
 
           <ol className="approval-steps">
             {request.steps.map((step) => (

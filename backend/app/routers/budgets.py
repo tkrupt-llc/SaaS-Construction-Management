@@ -79,6 +79,13 @@ def budget_line_history(project_id: UUID, line_id: UUID, ctx: Context = Depends(
     return _rpc("fn_budget_line_history", _params(ctx, project_id, p_line_id=str(line_id)))
 
 
+@router.get("/projects/{project_id}/budget/ledger")
+def budget_ledger(project_id: UUID, ctx: Context = Depends(require_member)):
+    """Every movement of the approved budget, oldest first; empty while it is a draft."""
+    require_visible_project(ctx, project_id)
+    return _rpc("fn_budget_ledger", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id)})
+
+
 def _snapshots(ctx: Context, project_id: UUID, snapshot_id: UUID | None = None) -> list:
     return _rpc("fn_budget_snapshots", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id),
                                         "p_snapshot_id": str(snapshot_id) if snapshot_id else None})

@@ -266,6 +266,7 @@ def _request(ctx: Context, run_id: UUID) -> dict:
         **run,
         "process_label": process["label"],
         "has_amount": process["has_amount"],
+        "subject": _rpc("fn_approval_subject", {"p_organization_id": ctx.organization_id, "p_run_id": run["id"]}),
         "submitted_by_name": people.get(run["submitted_by"], ""),
         "steps": [{**s, "approver_label": _approver_label(s, roles, people),
                    "decided_by_name": people.get(s["decided_by"]),

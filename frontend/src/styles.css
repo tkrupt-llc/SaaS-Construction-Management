@@ -710,6 +710,7 @@ code, .mono { font-family: var(--font-mono); }
 .vendor-trades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; max-height: 260px; overflow-y: auto; }
 .vendor-contact { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 700px) { .vendor-filters, .vendor-trades { grid-template-columns: 1fr; } }
+.subject-table { margin-top: 12px; max-height: 320px; overflow-y: auto; }
 .bid-section { margin-top: 12px; padding-top: 20px; border-top: 1px solid var(--border); }
 .bid-lines { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
 .vendor-documents { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }

@@ -232,8 +232,26 @@ export type ApprovalRequestRow = {
   paused: boolean;
 };
 
+export type BudgetLineMove = { id: string; label: string; before?: number; after?: number };
+
+/** What a request is about; before and after only while it is open. */
+export type ApprovalSubject = {
+  project_name?: string;
+  budget_change?: {
+    reason: string; source: "client_instruction" | "variation" | "site_change";
+    funding: "line" | "contingency" | "additional"; amount: number; schedule_days: number;
+    to: BudgetLineMove; from: BudgetLineMove | null; total: { before: number; after: number } | null;
+  };
+  budget?: { total: number; lines: { id: string; label: string; amount: number; is_contingency: boolean }[] };
+  schedule?: {
+    start: string | null; end: string | null;
+    tasks: { id: string; name: string; phase_name: string | null; start_date: string | null; end_date: string | null; baseline_end: string | null }[];
+  };
+};
+
 export type ApprovalRequest = Omit<ApprovalRequestRow, "current_step" | "current_approver"> & {
   has_amount: boolean;
+  subject: ApprovalSubject;
   steps: {
     position: number; name: string; approver_label: string; allowed_actions: ApprovalAction[];
     status: "waiting" | "current" | "approved"; approved_amount: number | null;

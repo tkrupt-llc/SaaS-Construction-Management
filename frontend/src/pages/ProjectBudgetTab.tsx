@@ -6,6 +6,7 @@ import { useCostTypes, useProjectBudget, useProjectCostCodes, useProjectWbs } fr
 import { Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
 import { ProjectBudgetChanges } from "./ProjectBudgetChanges";
+import { ProjectBudgetLedger } from "./ProjectBudgetLedger";
 import { ProjectBudgetSnapshots } from "./ProjectBudgetSnapshots";
 
 type Panel = { kind: "add" } | { kind: "line"; id: string } | null;
@@ -91,6 +92,10 @@ export function ProjectBudgetTab({ project, organization, token }: {
       {budget.status === "approved" && (
         <ProjectBudgetChanges project={project} organizationId={organization.id} token={token} lines={lines} canEdit={canEdit}
           money={money} onChanged={refresh} />
+      )}
+      {budget.status === "approved" && (
+        <ProjectBudgetLedger project={project} organizationId={organization.id} token={token} money={money}
+          version={lines.map((l) => `${l.id}:${l.revised_amount}`).join()} />
       )}
       {budget.status === "approved" && (
         <ProjectBudgetSnapshots project={project} organizationId={organization.id} token={token} canEdit={canEdit}

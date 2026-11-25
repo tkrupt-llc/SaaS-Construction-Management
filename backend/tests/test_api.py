@@ -291,6 +291,7 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("PUT", "/projects/{project_id}/budget/lines/{line_id}/forecast"),
         ("PUT", "/projects/{project_id}/budget/lines/{line_id}/contingency"),
         ("GET", "/projects/{project_id}/budget/lines/{line_id}/history"),
+        ("GET", "/projects/{project_id}/budget/ledger"),
         ("GET", "/projects/{project_id}/budget/snapshots"),
         ("POST", "/projects/{project_id}/budget/snapshots"),
         ("GET", "/projects/{project_id}/budget/snapshots/{snapshot_id}"),
