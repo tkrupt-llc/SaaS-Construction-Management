@@ -13,7 +13,7 @@ from .db import get_service_client
 from .context import Context
 from .email.worker import run_forever as run_email_worker
 from .permissions import require_member
-from .routers import approvals, bids, budgets, contracts, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security, tasks, tax, trades, vendor_documents, vendors
+from .routers import approvals, bids, budgets, contracts, documents, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security, tasks, tax, trades, vendor_documents, vendors
 from .routers import email_settings
 from .routers import email_webhooks
 from .routers import settings as settings_routes
@@ -42,6 +42,7 @@ app.include_router(bids.router)
 app.include_router(bids.public_router)
 app.include_router(bids.board_router)
 app.include_router(contracts.router)
+app.include_router(documents.router)
 app.include_router(contracts.defaults_router)
 app.include_router(contracts.templates_router)
 app.include_router(contracts.signers_router)

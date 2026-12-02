@@ -723,3 +723,13 @@ code, .mono { font-family: var(--font-mono); }
 .package-title .chip, .package-title .badge { vertical-align: middle; margin-left: 6px; font-size: 12px; }
 .package-head .field-hint { margin: 4px 0 0; }
 .tab-body > .bid-section:first-child, .tab-body > .vendor-documents:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* Project documents: folders beside the files. */
+.documents { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .documents { grid-template-columns: 1fr; } }
+.folder-list { list-style: none; margin: 0; padding: 6px; }
+.folder-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.folder-item span:nth-child(2) { flex: 1; }
+.folder-item:hover { background: var(--surface-muted, rgba(0, 0, 0, 0.04)); }
+.folder-item.active { background: var(--primary-soft, rgba(37, 99, 235, 0.1)); font-weight: 600; }
