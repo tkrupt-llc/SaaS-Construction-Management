@@ -30,6 +30,17 @@ class Settings:
     ses_region: str = os.environ.get("AWS_SES_REGION", os.environ.get("AWS_REGION", "us-east-1"))
     ses_configuration_set: str = os.environ.get("AWS_SES_CONFIGURATION_SET", "")
     ses_sns_topic_arn: str = os.environ.get("AWS_SES_SNS_TOPIC_ARN", "")
+    # E-signature for contracts. console: a stand-in that keeps envelopes under esign_out_dir
+    # and is signed with test buttons in the app; docusign: the platform DocuSign account
+    # (JWT grant). Use account-d.docusign.com and demo.docusign.net while testing.
+    esign_provider: str = os.environ.get("ESIGN_PROVIDER", "console")
+    esign_out_dir: str = os.environ.get("ESIGN_OUT_DIR", str(Path(__file__).resolve().parents[1] / ".esign"))
+    docusign_integration_key: str = os.environ.get("DOCUSIGN_INTEGRATION_KEY", "")
+    docusign_user_id: str = os.environ.get("DOCUSIGN_USER_ID", "")
+    docusign_account_id: str = os.environ.get("DOCUSIGN_ACCOUNT_ID", "")
+    docusign_private_key_path: str = os.environ.get("DOCUSIGN_PRIVATE_KEY_PATH", "")
+    docusign_auth_server: str = os.environ.get("DOCUSIGN_AUTH_SERVER", "account-d.docusign.com")
+    docusign_base_path: str = os.environ.get("DOCUSIGN_BASE_PATH", "https://demo.docusign.net/restapi")
 
 
 @lru_cache

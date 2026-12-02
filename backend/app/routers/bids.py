@@ -3,12 +3,14 @@ import logging
 import re
 import secrets
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from postgrest.exceptions import APIError
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
 
 from ..config import get_settings
 from ..context import Context
@@ -22,8 +24,12 @@ router = APIRouter(prefix="/projects/{project_id}/bids", tags=["bids"])
 # The vendor's side: no login, only the link from the email. The token travels in the
 # request body, and after # in the link, so it stays out of server logs.
 public_router = APIRouter(prefix="/vendor-bids", tags=["vendor bids"])
+# The Bids page: packages on every project the person can see.
+board_router = APIRouter(prefix="/bids", tags=["bids"])
 log = logging.getLogger(__name__)
 BUCKET = "bid-files"
+SUBMISSIONS = "bid-submissions"
+MAX_BID_FILES = 5  # in one submission
 MAX_BYTES = 25 * 1024 * 1024
 LINK_SECONDS = 60
 PDF_PNG_JPG = ((b"%PDF-", "pdf", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "png", "image/png"),
@@ -38,6 +44,7 @@ class PackageIn(BaseModel):
     trade_id: UUID | None = None
     deadline: AwareDatetime | None = None
     line_ids: list[UUID] = Field(default_factory=list, max_length=200)
+    pricing: Literal["lines", "total"] | None = None  # by budget line, or one total for the package
 
     @field_validator("name")
     @classmethod
@@ -57,6 +64,27 @@ class DeadlineIn(BaseModel):
 
 class LinkIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
+
+
+class AwardIn(BaseModel):
+    bid_id: UUID
+    reason: str = Field(default="", max_length=5000)  # needed when the bid is not the lowest
+    notify_others: bool = True
+
+
+class BidPrice(BaseModel):
+    line_id: UUID
+    amount: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+
+
+class BidIn(BaseModel):
+    prices: list[BidPrice] = Field(default_factory=list, max_length=200)  # empty when the package takes one total
+    total: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
+    includes_tax: bool
+    start_date: date | None = None
+    exclusions: str = Field(default="", max_length=10000)
+    notes: str = Field(default="", max_length=10000)
+    keep_file_ids: list[UUID] = Field(default_factory=list, max_length=10)
 
 
 def _rpc(name: str, params: dict):
@@ -83,24 +111,38 @@ def _link() -> dict:
     return {"token_hash": _hash(token), "link": f"{get_settings().frontend_url}/?bid#{token}"}
 
 
-def _bucket():
-    return get_service_client().storage.from_(BUCKET)
+def _bucket(name: str = BUCKET):
+    return get_service_client().storage.from_(name)
 
 
-def _remove(paths: list[str]) -> None:
+def _remove(paths: list[str], bucket: str = BUCKET) -> None:
     if paths:
         try:
-            _bucket().remove(paths)
+            _bucket(bucket).remove(paths)
         except Exception:  # an unlisted file is harmless; nobody can reach it
             log.exception("Could not remove bid files from storage")
 
 
-def _signed(path: str, name: str) -> dict:
+def _signed(path: str, name: str, bucket: str = BUCKET) -> dict:
     try:
-        return {"url": _bucket().create_signed_url(path, LINK_SECONDS, {"download": name})["signedURL"]}
+        return {"url": _bucket(bucket).create_signed_url(path, LINK_SECONDS, {"download": name})["signedURL"]}
     except Exception as exc:
         log.exception("Bid file link failed")
         raise HTTPException(502, "The file could not be opened. Try again.") from exc
+
+
+def _checked(file: UploadFile) -> tuple[str, str, str, bytes]:
+    """The file's name, extension, type and content; the content decides what it is."""
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "The file must be 25 MB or smaller")
+    name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", (file.filename or "").strip())[-200:]
+    kind = next(((ext, mime) for start, ext, mime in PDF_PNG_JPG if data.startswith(start)), None)
+    if not kind and data.startswith(b"PK\x03\x04") and name.lower().endswith(".xlsx"):
+        kind = ("xlsx", XLSX)
+    if not kind:
+        raise HTTPException(422, "Upload a PDF, PNG, JPEG or Excel (.xlsx) file")
+    return name or f"file.{kind[0]}", kind[0], kind[1], data
 
 
 @router.get("")
@@ -133,19 +175,10 @@ def delete_package(project_id: UUID, package_id: UUID, ctx: Context = Depends(re
 @router.post("/{package_id}/files", status_code=201)
 def upload_file(project_id: UUID, package_id: UUID, file: UploadFile = File(...), ctx: Context = Depends(require_member)):
     _rpc("fn_save_bid_package", _params(ctx, project_id, p_package_id=str(package_id), p_data={}))  # may they, and is it a draft
-    data = file.file.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise HTTPException(413, "The file must be 25 MB or smaller")
-    name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", (file.filename or "").strip())[-200:]
-    kind = next(((ext, mime) for start, ext, mime in PDF_PNG_JPG if data.startswith(start)), None)
-    if not kind and data.startswith(b"PK\x03\x04") and name.lower().endswith(".xlsx"):
-        kind = ("xlsx", XLSX)
-    if not kind:
-        raise HTTPException(422, "Upload a PDF, PNG, JPEG or Excel (.xlsx) file")
-    name = name or f"file.{kind[0]}"
-    path = f"{ctx.organization_id}/{package_id}/{uuid.uuid4()}.{kind[0]}"
+    name, ext, mime, data = _checked(file)
+    path = f"{ctx.organization_id}/{package_id}/{uuid.uuid4()}.{ext}"
     try:
-        _bucket().upload(path, data, {"content-type": kind[1]})
+        _bucket().upload(path, data, {"content-type": mime})
     except Exception as exc:
         log.exception("Bid file upload failed")
         raise HTTPException(502, "The file could not be stored. Try again.") from exc
@@ -212,6 +245,37 @@ def cancel(project_id: UUID, package_id: UUID, ctx: Context = Depends(require_me
     return _packages(ctx, project_id)
 
 
+@router.post("/{package_id}/open")
+def open_bids(project_id: UUID, package_id: UUID, ctx: Context = Depends(require_member)):
+    """Unseal the bids after the deadline, which can then no longer move."""
+    _rpc("fn_open_bids", _params(ctx, project_id, p_package_id=str(package_id)))
+    return _packages(ctx, project_id)
+
+
+@router.post("/{package_id}/award", status_code=201)
+def request_award(project_id: UUID, package_id: UUID, body: AwardIn, ctx: Context = Depends(require_member)):
+    """Task 8.9: ask to award the package to one opened bid. It goes for approval."""
+    require_visible_project(ctx, project_id)
+    run = _rpc("fn_request_award", _params(ctx, project_id, p_package_id=str(package_id), p_submission_id=str(body.bid_id),
+                                         p_reason=body.reason, p_notify_others=body.notify_others))
+    return {"run_id": run}
+
+
+@router.get("/{package_id}/comparison")
+def comparison(project_id: UUID, package_id: UUID, ctx: Context = Depends(require_member)):
+    """The opened bids side by side, for those who run bidding."""
+    return _rpc("fn_bid_comparison", _params(ctx, project_id, p_package_id=str(package_id)))
+
+
+@router.get("/{package_id}/bid-files/{file_id}/link")
+def bid_file_link(project_id: UUID, package_id: UUID, file_id: UUID, ctx: Context = Depends(require_member)):
+    """A file a vendor sent with an opened bid."""
+    found = _rpc("fn_bid_submission_file", _params(ctx, project_id, p_package_id=str(package_id), p_file_id=str(file_id)))
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found["file_path"], found["file_name"], SUBMISSIONS)
+
+
 @public_router.post("/open")
 def open_link(body: LinkIn):
     """What an invited vendor sees. Nothing about the budget or other vendors."""
@@ -227,3 +291,40 @@ def open_file(file_id: UUID, body: LinkIn):
     if not found:
         raise HTTPException(404, "File not found")
     return _signed(found["file_path"], found["file_name"])
+
+
+@public_router.post("/submit")
+def submit_bid(token: str = Form(min_length=20, max_length=200), bid: str = Form(max_length=100_000),
+               files: list[UploadFile] = File(default=[])):
+    """The vendor's prices. Submitting again before the deadline replaces the bid."""
+    current = open_link(LinkIn(token=token))
+    if current["status"] != "open":
+        raise HTTPException(409, "This bid is closed")
+    try:
+        body = BidIn.model_validate_json(bid)
+    except ValidationError as exc:
+        raise HTTPException(422, "Check the prices and answers, then try again") from exc
+    if len(files) > MAX_BID_FILES:
+        raise HTTPException(422, f"Add up to {MAX_BID_FILES} files at a time")
+    checked = [_checked(f) for f in files]
+    stored: list[dict] = []
+    try:
+        for name, ext, mime, data in checked:
+            path = f"{uuid.uuid4()}.{ext}"
+            try:
+                _bucket(SUBMISSIONS).upload(path, data, {"content-type": mime})
+            except Exception as exc:
+                log.exception("Bid upload failed")
+                raise HTTPException(502, "A file could not be stored. Try again.") from exc
+            stored.append({"name": name, "path": path, "size": len(data), "type": mime})
+        _rpc("fn_submit_bid", {"p_token_hash": _hash(token), "p_bid": {**body.model_dump(mode="json"), "files": stored}})
+    except Exception:
+        _remove([f["path"] for f in stored], SUBMISSIONS)
+        raise
+    return open_link(LinkIn(token=token))
+
+
+@board_router.get("")
+def bid_board(ctx: Context = Depends(require_member)):
+    """Every package on the projects you can see, without prices."""
+    return _rpc("fn_bid_board", {"p_organization_id": ctx.organization_id, "p_actor": ctx.user_id})

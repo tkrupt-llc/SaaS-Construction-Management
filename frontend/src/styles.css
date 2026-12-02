@@ -711,6 +711,15 @@ code, .mono { font-family: var(--font-mono); }
 .vendor-contact { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 700px) { .vendor-filters, .vendor-trades { grid-template-columns: 1fr; } }
 .subject-table { margin-top: 12px; max-height: 320px; overflow-y: auto; }
+.centered-container:has(.vendor-bid) { max-width: 640px; }
+.vendor-price { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 12px; align-items: center; }
 .bid-section { margin-top: 12px; padding-top: 20px; border-top: 1px solid var(--border); }
 .bid-lines { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
 .vendor-documents { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
+
+/* Bid package and vendor pages */
+.package-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.package-title { margin: 0; color: var(--text); font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.package-title .chip, .package-title .badge { vertical-align: middle; margin-left: 6px; font-size: 12px; }
+.package-head .field-hint { margin: 4px 0 0; }
+.tab-body > .bid-section:first-child, .tab-body > .vendor-documents:first-child { margin-top: 0; padding-top: 0; border-top: 0; }

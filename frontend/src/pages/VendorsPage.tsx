@@ -1,20 +1,21 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, authHeaders, getApiError, type Organization, type VendorRow } from "../lib/api";
-import { formatDate } from "../lib/format";
+import { api, authHeaders, getApiError, type BidPackage, type Organization, type VendorRow } from "../lib/api";
+import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { useTrades, useVendors } from "../lib/queries";
 import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, PageHeader, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
+import { BID_STATUS } from "./bidStatus";
 
 const day = (iso: string) => formatDate(`${iso}T12:00:00`);
 
-/** How close an expiry date is: red once past, yellow within 30 days. */
+/** How close an expiry date is, as Procore marks it: expired from the day after, expiring soon within 14 days. */
 export function ExpiryMark({ label, date, missing }: { label: string; date: string | null; missing?: boolean }) {
   if (!date) return missing ? <StatusChip tone="grey">{label}: not given</StatusChip> : null;
   const now = new Date();
   const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000);
   if (days < 0) return <StatusChip tone="red">{label} expired</StatusChip>;
-  if (days <= 30) return <StatusChip tone="amber">{label} expires soon</StatusChip>;
+  if (days <= 14) return <StatusChip tone="amber">{label} expiring soon</StatusChip>;
   return null;
 }
 
@@ -24,9 +25,13 @@ export function average(v: VendorRow): string | null {
 }
 
 /** Task 8.2: the company's vendors. Everyone reads them; Manage vendors edits. */
-export function VendorsPage({ organization, token, canManage }: { organization: Organization; token: string; canManage: boolean }) {
+export function VendorsPage({ organization, token, canManage, onOpenPackage }: {
+  organization: Organization; token: string; canManage: boolean; onOpenPackage: (projectId: string, packageId: string) => void;
+}) {
   const query = useVendors(token, organization.id);
+  // panel: the add or edit form. page: the vendor being viewed.
   const [panel, setPanel] = useState<{ id: string | null } | null>(null);
+  const [page, setPage] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [trade, setTrade] = useState("");
   const [state, setState] = useState("active");
@@ -41,6 +46,21 @@ export function VendorsPage({ organization, token, canManage }: { organization: 
     && (!trade || v.trades.some((t) => t.id === trade))
     && (!text || [v.company_name, ...v.contacts.flatMap((c) => [c.full_name, c.email])].join(" ").toLowerCase().includes(text)));
   const vendor = vendors.find((v) => v.id === panel?.id) ?? null;
+  const viewed = vendors.find((v) => v.id === page) ?? null;
+  const form = (
+    <VendorPanel key={panel?.id ?? (panel ? "new" : "closed")} open={panel !== null} vendor={vendor}
+      organizationId={organization.id} token={token} onClose={() => setPanel(null)} />
+  );
+
+  if (viewed) {
+    return (
+      <>
+        <VendorPage key={viewed.id} vendor={viewed} canManage={canManage} organization={organization} token={token}
+          onBack={() => setPage(null)} onEdit={() => setPanel({ id: viewed.id })} onOpenPackage={onOpenPackage} />
+        {form}
+      </>
+    );
+  }
 
   return (
     <>
@@ -80,7 +100,7 @@ export function VendorsPage({ organization, token, canManage }: { organization: 
                     <tr key={v.id}>
                       <td>
                         <span className="cell-title">
-                          <button type="button" className="row-link" onClick={() => setPanel({ id: v.id })}>{v.company_name}</button>
+                          <button type="button" className="row-link" onClick={() => setPage(v.id)}>{v.company_name}</button>
                           {!v.is_active && <Badge>Off</Badge>}
                         </span>
                       </td>
@@ -99,8 +119,7 @@ export function VendorsPage({ organization, token, canManage }: { organization: 
           </div>
         )}
       </Card>
-      <VendorPanel key={panel?.id ?? (panel ? "new" : "closed")} open={panel !== null} vendor={vendor} canManage={canManage}
-        organizationId={organization.id} token={token} onClose={() => setPanel(null)} />
+      {form}
     </>
   );
 }
@@ -108,8 +127,9 @@ export function VendorsPage({ organization, token, canManage }: { organization: 
 type ContactDraft = { key: number; id: string | null; full_name: string; email: string; phone: string; is_primary: boolean };
 let nextKey = 1;
 
-function VendorPanel({ open, vendor, canManage, organizationId, token, onClose }: {
-  open: boolean; vendor: VendorRow | null; canManage: boolean; organizationId: string; token: string; onClose: () => void;
+/** Adding or editing a vendor. Only those who manage vendors open it. */
+function VendorPanel({ open, vendor, organizationId, token, onClose }: {
+  open: boolean; vendor: VendorRow | null; organizationId: string; token: string; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const trades = useTrades(token, organizationId);
@@ -144,29 +164,6 @@ function VendorPanel({ open, vendor, canManage, organizationId, token, onClose }
   });
   const change = (key: number, part: Partial<ContactDraft>) => setContacts(contacts.map((c) => (c.key === key ? { ...c, ...part } : c)));
   const options = (trades.data ?? []).filter((t) => t.is_active || picked.includes(t.id));
-
-  if (!canManage) {
-    return (
-      <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={vendor?.company_name ?? "Vendor"}
-        footer={<button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>}>
-        {vendor && (
-          <dl className="details">
-            <Detail label="Trades" value={vendor.trades.map((t) => t.name).join(", ") || "—"} />
-            <Detail label="Address" value={[vendor.address, vendor.city, vendor.state].filter(Boolean).join(", ") || "—"} />
-            {vendor.contacts.map((c) => (
-              <Detail key={c.id} label={c.is_primary ? "Primary contact" : "Contact"} value={[c.full_name, c.email, c.phone].filter(Boolean).join(" · ")} />
-            ))}
-            <Detail label="License" value={[vendor.license_number, vendor.license_expires_on && `expires ${day(vendor.license_expires_on)}`].filter(Boolean).join(", ") || "—"} />
-            <Detail label="Insurance" value={vendor.insurance_expires_on ? `Expires ${day(vendor.insurance_expires_on)}` : "—"} />
-            <Detail label="Past performance" value={vendor.rating_performance ?? "—"} />
-            <Detail label="Quality" value={vendor.rating_quality ?? "—"} />
-            <Detail label="Payment terms" value={vendor.rating_payment ?? "—"} />
-            {vendor.rating_note && <Detail label="Rating note" value={vendor.rating_note} />}
-          </dl>
-        )}
-      </SidePanel>
-    );
-  }
 
   return (
     <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={vendor ? vendor.company_name : "New vendor"}
@@ -253,7 +250,6 @@ function VendorPanel({ open, vendor, canManage, organizationId, token, onClose }
           {save.isError && <Notice>{getApiError(save.error)}</Notice>}
         </fieldset>
       </form>
-      {vendor && <VendorDocuments vendorId={vendor.id} token={token} />}
     </SidePanel>
   );
 }
@@ -294,8 +290,7 @@ function VendorDocuments({ vendorId, token }: { vendorId: string; token: string 
   const error = upload.error ?? open.error ?? remove.error ?? query.error;
 
   return (
-    <div className="stack vendor-documents">
-      <h3>Documents</h3>
+    <div className="stack">
       <p className="field-hint">Only people who manage vendors can see these. Changes here are saved straight away.</p>
       {query.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
       <ul className="team-list">
@@ -319,6 +314,136 @@ function VendorDocuments({ vendorId, token }: { vendorId: string; token: string 
       </div>
       {upload.isPending && <div className="inline-loading"><Spinner />Uploading…</div>}
       {error && <Notice>{getApiError(error)}</Notice>}
+    </div>
+  );
+}
+
+type VendorTab = "details" | "contacts" | "license" | "documents" | "bids";
+type VendorBid = {
+  invitation_id: string; package_id: string; package_name: string; project_id: string; project_name: string;
+  status: BidPackage["status"]; deadline: string | null; sent_at: string | null; opened_at: string | null;
+  submitted_at: string | null; won: boolean; award_amount: number | null;
+};
+const RATINGS = [["rating_performance", "Past performance"], ["rating_quality", "Quality"], ["rating_payment", "Payment terms"]] as const;
+
+/** One vendor, with tabs. Editing opens the form beside it. */
+function VendorPage({ vendor, canManage, organization, token, onBack, onEdit, onOpenPackage }: {
+  vendor: VendorRow; canManage: boolean; organization: Organization; token: string;
+  onBack: () => void; onEdit: () => void; onOpenPackage: (projectId: string, packageId: string) => void;
+}) {
+  const [tab, setTab] = useState<VendorTab>("details");
+  const bids = useQuery({
+    queryKey: ["vendor-bids", organization.id, vendor.id],
+    queryFn: async () => (await api.get<VendorBid[]>(`/vendors/${vendor.id}/bids`, { headers: authHeaders(token) })).data,
+  });
+  const rating = average(vendor);
+  const won = (bids.data ?? []).filter((b) => b.won).length;
+  const tabs: { id: VendorTab; label: string }[] = [
+    { id: "details", label: "Details" },
+    { id: "contacts", label: `Contacts (${vendor.contacts.length})` },
+    { id: "license", label: "License and insurance" },
+    ...(canManage ? [{ id: "documents" as const, label: "Documents" }] : []),
+    { id: "bids", label: `Bids${bids.data ? ` (${bids.data.length})` : ""}` },
+  ];
+  const address = [vendor.address, vendor.city, vendor.state, vendor.zip_code].filter(Boolean).join(", ");
+
+  return (
+    <div className="stack">
+      <div className="page-back"><button type="button" className="link-btn" onClick={onBack}>← Vendors</button></div>
+      <div className="package-head">
+        <div>
+          <h2 className="package-title">{vendor.company_name}{!vendor.is_active && <Badge>Off</Badge>}</h2>
+          <p className="field-hint">{[vendor.trades.map((t) => t.name).join(", "), rating && `Rating ${rating} of 5`,
+            bids.data && `${bids.data.length} invited, ${won} won`].filter(Boolean).join(" · ")}</p>
+          <div className="vendor-marks">
+            <ExpiryMark label="Insurance" date={vendor.insurance_expires_on} missing />
+            <ExpiryMark label="License" date={vendor.license_expires_on} />
+          </div>
+        </div>
+        {canManage && <button type="button" className="btn btn-secondary" onClick={onEdit}>Edit vendor</button>}
+      </div>
+      <div className="tabs" role="tablist" aria-label="Vendor">
+        {tabs.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+            className={`tab${tab === t.id ? " active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>
+        ))}
+      </div>
+
+      {tab === "details" && (
+        <Card>
+          <dl className="details">
+            <Detail label="Status" value={vendor.is_active ? "Active: can be invited to bid" : "Off: can't be invited"} />
+            <Detail label="Trades" value={vendor.trades.map((t) => t.name).join(", ") || "—"} />
+            <Detail label="Address" value={address || "—"} />
+            <Detail label="Phone" value={vendor.phone || "—"} />
+            {RATINGS.map(([key, label]) => <Detail key={key} label={label} value={vendor[key] ? `${vendor[key]} of 5` : "Not rated"} />)}
+            {vendor.rating_note && <Detail label="Rating note" value={<span className="pre-line">{vendor.rating_note}</span>} />}
+          </dl>
+        </Card>
+      )}
+
+      {tab === "contacts" && (
+        <Card flush>
+          {vendor.contacts.length === 0
+            ? <EmptyState title="No contacts" description="Add a primary contact with an email so the vendor can be invited." />
+            : (
+              <ul className="team-list">
+                {vendor.contacts.map((c) => (
+                  <li key={c.id} className="team-row">
+                    <div className="person-text">
+                      <span className="cell-title">{c.full_name}{c.is_primary && <Badge tone="primary">Primary</Badge>}</span>
+                      <span className="cell-sub">{[c.email, c.phone].filter(Boolean).join(" · ")}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </Card>
+      )}
+
+      {tab === "license" && (
+        <Card>
+          <dl className="details">
+            <Detail label="License number" value={vendor.license_number || "—"} />
+            <Detail label="License expires" value={vendor.license_expires_on ? day(vendor.license_expires_on) : "—"} />
+            <Detail label="Insurance expires" value={vendor.insurance_expires_on ? day(vendor.insurance_expires_on) : "Not given"} />
+          </dl>
+          {canManage && <p className="field-hint">Keep the certificates on the Documents tab.</p>}
+        </Card>
+      )}
+
+      {tab === "documents" && canManage && <Card><VendorDocuments vendorId={vendor.id} token={token} /></Card>}
+
+      {tab === "bids" && (
+        <Card flush>
+          {bids.isLoading && <div className="padded inline-loading"><Spinner />Loading…</div>}
+          {bids.isError && <div className="padded"><Notice>{getApiError(bids.error)}</Notice></div>}
+          {bids.isSuccess && bids.data.length === 0 && <EmptyState title="Not invited yet" description="Packages this vendor is invited to appear here." />}
+          {bids.isSuccess && bids.data.length > 0 && (
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Package</th><th>Invited</th><th>Their bid</th><th>Status</th></tr></thead>
+                <tbody>
+                  {bids.data.map((b) => (
+                    <tr key={b.invitation_id}>
+                      <td>
+                        <button type="button" className="row-link" onClick={() => onOpenPackage(b.project_id, b.package_id)}>{b.package_name}</button>
+                        <span className="cell-sub">{b.project_name}</span>
+                      </td>
+                      <td>{b.sent_at ? formatDateTime(b.sent_at) : "—"}</td>
+                      <td>{b.submitted_at ? formatDateTime(b.submitted_at) : b.opened_at ? "Opened, no bid" : "No bid"}</td>
+                      <td>
+                        <StatusChip tone={BID_STATUS[b.status].tone}>{BID_STATUS[b.status].label}</StatusChip>
+                        {b.status === "awarded" && <span className="cell-sub">{b.won ? `Won, ${formatMoney(b.award_amount ?? 0, organization.currency)}` : "Not selected"}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

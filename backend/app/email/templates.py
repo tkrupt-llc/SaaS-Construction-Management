@@ -3,6 +3,7 @@ email type, filled in from the values queued with it (email_log.payload).
 A company may replace the subject and text of a template; its HTML is then built
 from that text with every value escaped, so a company never writes HTML."""
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from html import escape
 import re
@@ -49,6 +50,13 @@ def _amount(values: dict) -> str:
         return ""
     amount = f"{Decimal(str(values['amount'])):,.2f}"
     return f"{amount} {values['currency']}" if values.get("currency") else amount
+
+
+def _expiry(item: dict) -> str:
+    """"Insurance expires on Dec 2, 2026" or "License expired on Nov 20, 2026"."""
+    when = date.fromisoformat(str(item.get("date")))
+    verb = "expired" if item.get("expired") else "expires"
+    return f"{item.get('document', '')} {verb} on {when:%b} {when.day}, {when.year}"
 
 
 def _html(paragraphs: list[str], link: tuple[str, str] | None) -> str:
@@ -107,12 +115,50 @@ def render(template: str, values: dict, override: dict | None = None) -> Rendere
              f"{v.get('organization_name', '')} changed the deadline for {v.get('package_name', '')} on {v.get('project_name', '')}.",
              f"Bids are now due by {v.get('deadline', '')}."],
             ("View the bid package", v["accept_url"]))
+    if template == "bid_received":
+        return _build(
+            f"Bid received: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} received your bid for {v.get('package_name', '')} on {v.get('project_name', '')}"
+             f" at {v.get('submitted', '')}." + (f" It replaces your earlier bid (version {v['version']})." if v.get("version", 1) > 1 else ""),
+             f"Bids stay sealed until the deadline, {v.get('deadline', '')}. Until then you can replace yours with the link in your invitation."],
+            None)
     if template == "bid_cancelled":
         return _build(
             f"Bid cancelled: {v.get('package_name', '')}",
             [f"Hello {v.get('contact_name', '')},",
              f"{v.get('organization_name', '')} cancelled the bid for {v.get('package_name', '')} on {v.get('project_name', '')}.",
              "You do not need to do anything."], None)
+    if template == "bid_awarded":
+        return _build(
+            f"Bid awarded: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} awarded {v.get('package_name', '')} on {v.get('project_name', '')} to you, "
+             f"for {amount}." if amount else f"{v.get('organization_name', '')} awarded {v.get('package_name', '')} on {v.get('project_name', '')} to you.",
+             f"{v.get('organization_name', '')} will be in touch about the contract."], None)
+    if template == "bid_not_selected":
+        return _build(
+            f"Bid outcome: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"Thank you for your bid on {v.get('package_name', '')} for {v.get('project_name', '')}. "
+             f"{v.get('organization_name', '')} has awarded this work, and your bid was not selected this time.",
+             "We hope to invite you again."], None)
+    if template == "vendor_documents_expiring":
+        return _build(
+            f"Please send updated documents: {v.get('vendor_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} has these documents on file for {v.get('vendor_name', '')}:",
+             *(_expiry(i) for i in values.get("items") or []),
+             "Please send the renewed certificate or license by replying to this email. "
+             "This reminder repeats daily until the dates on file are updated."], None)
+    if template == "vendor_expiry_list":
+        listed = values.get("vendors") or []
+        return _build(
+            f"{len(listed)} vendor{'' if len(listed) == 1 else 's'} with expiring insurance or licenses",
+            ["These vendors' documents have expired or expire within 14 days:",
+             *(f"{x.get('vendor_name', '')}: " + "; ".join(_expiry(i) for i in x.get("items") or []) for x in listed),
+             "Update the dates in Vendors once the new documents arrive."],
+            ("Open the app", v["request_url"]) if v.get("request_url") else None)
     if template == "approval_waiting":
         return _build(
             f"Waiting for your approval: {v.get('title', '')}",

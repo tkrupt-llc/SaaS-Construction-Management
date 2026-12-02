@@ -3,30 +3,27 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type BidPackage, type Organization, type ProjectBids, type ProjectDetail } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { useProjectBudget, useTrades, useVendors } from "../lib/queries";
-import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
+import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
+import { BidComparisonCard } from "./BidComparisonCard";
+import { PackageContract } from "./ProjectContractsTab";
+import { BID_STATUS as STATUS } from "./bidStatus";
 import { ExpiryMark, average } from "./VendorsPage";
 
-const STATUS: Record<BidPackage["status"], { label: string; tone: ChipTone }> = {
-  draft: { label: "Draft", tone: "grey" },
-  open: { label: "Open", tone: "blue" },
-  closed: { label: "Closed", tone: "amber" },
-  evaluating: { label: "Evaluating", tone: "amber" },
-  cancelled: { label: "Cancelled", tone: "red" },
-};
 const opened = (p: BidPackage) => p.invitations.filter((i) => i.opened_at).length;
 
 /** An ISO time as a datetime-local value in the browser's time zone, and back. */
 function toLocal(iso: string | null): string {
   if (!iso) return "";
-  const at = new Date(iso);
-  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
 
-/** Task 8.4: the project's bid packages and the vendors invited to them. */
-export function ProjectBidsTab({ project, organization, token }: {
-  project: ProjectDetail; organization: Organization; token: string;
+/** Task 8.4: the project's bid packages. A package opens as its own page with tabs. */
+export function ProjectBidsTab({ project, organization, token, initialPackageId, onOpenContract }: {
+  project: ProjectDetail; organization: Organization; token: string; initialPackageId?: string;
+  onOpenContract: (contractId: string) => void;
 }) {
   const queryClient = useQueryClient();
   const queryKey = ["project-bids", organization.id, project.id];
@@ -34,21 +31,27 @@ export function ProjectBidsTab({ project, organization, token }: {
     queryKey,
     queryFn: async () => (await api.get<ProjectBids>(`/projects/${project.id}/bids`, { headers: authHeaders(token) })).data,
   });
-  const [panel, setPanel] = useState<{ id: string | null } | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialPackageId ?? null);
+  const [creating, setCreating] = useState(false);
   const refresh = async () => {
     queryClient.invalidateQueries({ queryKey: ["trades", organization.id] });
+    queryClient.invalidateQueries({ queryKey: ["bid-board", organization.id] });
     await queryClient.invalidateQueries({ queryKey });
   };
 
   if (query.isLoading) return <div className="inline-loading"><Spinner />Loading bids…</div>;
   if (query.isError || !query.data) return <Notice>{getApiError(query.error)}</Notice>;
   const { packages, can_edit: canEdit } = query.data;
-  const bid = packages.find((p) => p.id === panel?.id) ?? null;
+  const bid = packages.find((p) => p.id === openId) ?? null;
+  if (bid) {
+    return <PackagePage key={bid.id} bid={bid} canEdit={canEdit} project={project} organization={organization} token={token}
+      refresh={refresh} onBack={() => setOpenId(null)} onOpenContract={onOpenContract} />;
+  }
 
   return (
     <Card flush title="Bid packages" description="Work you send to vendors to price."
       actions={canEdit && (
-        <button type="button" className="btn btn-primary" onClick={() => setPanel({ id: null })}>
+        <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
           <Icon name="plus" size={16} />New package
         </button>
       )}>
@@ -57,27 +60,30 @@ export function ProjectBidsTab({ project, organization, token }: {
         : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Package</th><th>Trade</th><th>Deadline</th><th>Budget</th><th>Vendors</th><th>Status</th></tr></thead>
+              <thead><tr><th>Package</th><th>Trade</th><th>Deadline</th><th className="num">Budget</th><th>Vendors</th><th>Status</th></tr></thead>
               <tbody>
                 {packages.map((p) => (
                   <tr key={p.id}>
-                    <td><button type="button" className="row-link" onClick={() => setPanel({ id: p.id })}>{p.name}</button></td>
+                    <td><button type="button" className="row-link" onClick={() => setOpenId(p.id)}>{p.name}</button></td>
                     <td>{p.trade_name ?? "—"}</td>
                     <td>{p.deadline ? formatDateTime(p.deadline) : "—"}</td>
-                    <td>{p.lines.length ? formatMoney(p.budget, organization.currency) : "—"}</td>
-                    <td>{p.invitations.length ? `${p.invitations.length} invited, ${opened(p)} opened` : "—"}</td>
-                    <td><StatusChip tone={STATUS[p.status].tone}>{STATUS[p.status].label}</StatusChip></td>
+                    <td className="num">{p.lines.length ? formatMoney(p.budget, organization.currency) : "—"}</td>
+                    <td>{p.invitations.length ? `${p.invitations.length} invited, ${opened(p)} opened${p.bids_received ? `, ${p.bids_received} bid${p.bids_received === 1 ? "" : "s"}` : ""}` : "—"}</td>
+                    <td>
+                      <StatusChip tone={STATUS[p.status].tone}>{STATUS[p.status].label}</StatusChip>
+                      {p.award?.status === "awarded" && <span className="cell-sub">{p.award.vendor_name}</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-      {panel && (panel.id === null || bid) && (
-        <SidePanel open onOpenChange={(next) => { if (!next) setPanel(null); }} title={bid ? bid.name : "New bid package"}
-          description={bid ? STATUS[bid.status].label : undefined}>
-          <PackageBody key={bid?.id ?? "new"} bid={bid} canEdit={canEdit} project={project} organization={organization} token={token}
-            refresh={refresh} onCreated={(id) => setPanel({ id })} onClose={() => setPanel(null)} />
+      {creating && (
+        <SidePanel open onOpenChange={(next) => { if (!next) setCreating(false); }} title="New bid package"
+          description="Save it as a draft, then add files and invite vendors.">
+          <DraftForm bid={null} project={project} organization={organization} token={token} refresh={refresh}
+            onCreated={(id) => { setCreating(false); setOpenId(id); }} onDirty={() => {}} />
         </SidePanel>
       )}
     </Card>
@@ -85,74 +91,140 @@ export function ProjectBidsTab({ project, organization, token }: {
 }
 
 type Refresh = () => Promise<void>;
-type BodyProps = {
-  bid: BidPackage | null; canEdit: boolean; project: ProjectDetail; organization: Organization; token: string;
-  refresh: Refresh; onCreated: (id: string) => void; onClose: () => void;
-};
+type PackageTab = "details" | "vendors" | "bids";
 
-function PackageBody(props: BodyProps) {
-  const { bid, canEdit, project, organization, token, refresh, onClose } = props;
-  const [dirty, setDirty] = useState(false);
+/** One package: what it is, who is invited, and the bids. */
+function PackagePage({ bid, canEdit, project, organization, token, refresh, onBack, onOpenContract }: {
+  bid: BidPackage; canEdit: boolean; project: ProjectDetail; organization: Organization; token: string;
+  refresh: Refresh; onBack: () => void; onOpenContract: (contractId: string) => void;
+}) {
   const path = `/projects/${project.id}/bids`;
-  const draft = !bid || bid.status === "draft";
-  const live = bid?.status === "open";
+  const draft = bid.status === "draft";
+  const live = bid.status === "open";
+  const [tab, setTab] = useState<PackageTab>(draft ? "details" : live ? "vendors" : "bids");
+  const [dirty, setDirty] = useState(false);
   const remove = useMutation({
-    mutationFn: async () => { await api.delete(`${path}/${bid!.id}`, { headers: authHeaders(token) }); },
-    onSuccess: () => { onClose(); void refresh(); },
+    mutationFn: async () => { await api.delete(`${path}/${bid.id}`, { headers: authHeaders(token) }); },
+    onSuccess: () => { onBack(); void refresh(); },
   });
   const cancel = useMutation({
-    mutationFn: async () => { await api.post(`${path}/${bid!.id}/cancel`, null, { headers: authHeaders(token) }); },
+    mutationFn: async () => { await api.post(`${path}/${bid.id}/cancel`, null, { headers: authHeaders(token) }); },
     onSuccess: refresh,
   });
   const error = remove.error ?? cancel.error;
+  const money = (amount: number) => formatMoney(amount, organization.currency);
+  const canCancel = canEdit && (live || bid.status === "closed" || bid.status === "evaluating") && bid.award?.status !== "in_review";
+  const facts = [bid.trade_name, bid.deadline && `Due ${formatDateTime(bid.deadline)}`, bid.lines.length > 0 && `Budget ${money(bid.budget)}`]
+    .filter(Boolean).join(" · ");
+  const go = (next: PackageTab) => {
+    if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+    setDirty(false);
+    setTab(next);
+  };
+  const tabs: { id: PackageTab; label: string }[] = [
+    { id: "details", label: "Details" },
+    { id: "vendors", label: `Vendors (${bid.invitations.length})` },
+    { id: "bids", label: `Bids (${bid.bids_received})` },
+  ];
 
   return (
     <div className="stack">
-      {canEdit && draft
-        ? <DraftForm {...props} onDirty={setDirty} />
-        : bid && (
-          <dl className="details">
-            <Detail label="Scope" value={bid.scope && <span className="pre-line">{bid.scope}</span>} />
-            <Detail label="Trade" value={bid.trade_name} />
-            <Detail label="Deadline" value={bid.deadline && formatDateTime(bid.deadline)} />
-            <Detail label="Budget lines" value={bid.lines.map((l) => l.label).join(", ")} />
-            <Detail label="Budget" value={bid.lines.length > 0 && formatMoney(bid.budget, organization.currency)} />
-          </dl>
-        )}
-      {bid && <Files bid={bid} editable={canEdit && draft} path={path} token={token} refresh={refresh} />}
-      {bid && !draft && <Invited bid={bid} canEdit={canEdit && live} path={path} token={token} refresh={refresh} />}
-      {bid && canEdit && (draft || live) && (dirty
-        ? <p className="field-hint">Save your changes before inviting vendors.</p>
-        : <InviteVendors key={bid.trade_id ?? ""} bid={bid} path={path} organizationId={organization.id} token={token} refresh={refresh} />)}
-      {bid && canEdit && (live || bid.status === "closed") && (
-        <Deadline key={bid.deadline} bid={bid} path={path} token={token} refresh={refresh} />
-      )}
-      {bid && canEdit && draft && (
-        <div className="btn-row">
-          <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-            onClick={() => { if (window.confirm(`Delete ${bid.name}?`)) remove.mutate(); }}>Delete package</button>
+      <div className="page-back"><button type="button" className="link-btn" onClick={() => { if (!dirty || window.confirm("Discard your unsaved changes?")) onBack(); }}>← All bid packages</button></div>
+      <div className="package-head">
+        <div>
+          <h2 className="package-title">{bid.name} <StatusChip tone={STATUS[bid.status].tone}>{STATUS[bid.status].label}</StatusChip></h2>
+          {facts && <p className="field-hint">{facts}</p>}
         </div>
-      )}
-      {bid && canEdit && (live || bid.status === "closed") && (
         <div className="btn-row">
-          <button type="button" className="btn btn-danger-ghost btn-sm" disabled={cancel.isPending}
-            onClick={() => { if (window.confirm(`Cancel ${bid.name}? Every invited vendor is emailed.`)) cancel.mutate(); }}>Cancel package</button>
+          {bid.status === "awarded" && (
+            <PackageContract packageId={bid.id} projectId={project.id} organization={organization} token={token}
+              canEdit={canEdit} onOpenContract={onOpenContract} />
+          )}
+          {canEdit && draft && (
+            <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
+              onClick={() => { if (window.confirm(`Delete ${bid.name}?`)) remove.mutate(); }}>Delete package</button>
+          )}
+          {canCancel && (
+            <button type="button" className="btn btn-danger-ghost btn-sm" disabled={cancel.isPending}
+              onClick={() => { if (window.confirm(`Cancel ${bid.name}? Every invited vendor is emailed.`)) cancel.mutate(); }}>Cancel package</button>
+          )}
         </div>
-      )}
+      </div>
       {error && <Notice>{getApiError(error)}</Notice>}
+      <div className="tabs" role="tablist" aria-label="Bid package">
+        {tabs.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+            className={`tab${tab === t.id ? " active" : ""}`} onClick={() => go(t.id)}>{t.label}</button>
+        ))}
+      </div>
+
+      {tab === "details" && (
+        <Card>
+          <div className="stack tab-body">
+            {canEdit && draft
+              ? <DraftForm bid={bid} project={project} organization={organization} token={token} refresh={refresh} onCreated={() => {}} onDirty={setDirty} />
+              : (
+                <dl className="details">
+                  <Detail label="Scope" value={bid.scope && <span className="pre-line">{bid.scope}</span>} />
+                  <Detail label="Trade" value={bid.trade_name} />
+                  <Detail label="Deadline" value={bid.deadline && formatDateTime(bid.deadline)} />
+                  <Detail label="Vendors price" value={bid.pricing === "total" ? "One total for the package" : "Each budget line"} />
+                  <Detail label="Budget lines" value={bid.lines.map((l) => <div key={l.id}>{l.label} <span className="cell-sub">{money(l.budget)}</span></div>)} />
+                  <Detail label="Budget" value={bid.lines.length > 0 && money(bid.budget)} />
+                </dl>
+              )}
+            {canEdit && (live || bid.status === "closed") && <Deadline key={bid.deadline} bid={bid} path={path} token={token} refresh={refresh} />}
+            <Files bid={bid} editable={canEdit && draft} path={path} token={token} refresh={refresh} />
+          </div>
+        </Card>
+      )}
+
+      {tab === "vendors" && (
+        <Card>
+          <div className="stack tab-body">
+            {bid.invitations.length > 0 && <Invited bid={bid} canEdit={canEdit && live} path={path} token={token} refresh={refresh} />}
+            {bid.invitations.length === 0 && !(canEdit && (draft || live)) && <p className="field-hint">No vendors were invited.</p>}
+            {canEdit && (draft || live) && (dirty
+              ? <p className="field-hint">Save your changes on Details before inviting vendors.</p>
+              : <InviteVendors key={bid.trade_id ?? ""} bid={bid} path={path} organizationId={organization.id} token={token} refresh={refresh} />)}
+          </div>
+        </Card>
+      )}
+
+      {tab === "bids" && (
+        <>
+          {!bid.opened_at && (
+            <Card>
+              <div className="stack tab-body">
+                {canEdit
+                  ? <Received bid={bid} path={path} token={token} refresh={refresh} />
+                  : <p className="field-hint">{bid.bids_received} bid{bid.bids_received === 1 ? "" : "s"} received. Those who run bidding open and compare them.</p>}
+              </div>
+            </Card>
+          )}
+          {bid.opened_at && canEdit && <BidComparisonCard bid={bid} project={project} organization={organization} token={token} refresh={refresh} />}
+          {bid.opened_at && !canEdit && <Card><p className="field-hint">The bids were opened. Those who run bidding compare them.</p></Card>}
+        </>
+      )}
     </div>
   );
 }
 
-function DraftForm({ bid, project, organization, token, refresh, onCreated, onDirty }: BodyProps & { onDirty: (dirty: boolean) => void }) {
+type DraftProps = {
+  bid: BidPackage | null; project: ProjectDetail; organization: Organization; token: string; refresh: Refresh;
+  onCreated: (id: string) => void; onDirty: (dirty: boolean) => void;
+};
+
+function DraftForm({ bid, project, organization, token, refresh, onCreated, onDirty }: DraftProps) {
   const trades = useTrades(token, organization.id);
   const budget = useProjectBudget(token, organization.id, project.id);
-  const [f, setF] = useState({ name: bid?.name ?? "", scope: bid?.scope ?? "", trade_id: bid?.trade_id ?? "", deadline: toLocal(bid?.deadline ?? null) });
+  const [f, setF] = useState({ name: bid?.name ?? "", scope: bid?.scope ?? "", trade_id: bid?.trade_id ?? "", deadline: toLocal(bid?.deadline ?? null),
+    pricing: bid?.pricing ?? "lines" });
   const [picked, setPicked] = useState<string[]>(bid?.lines.map((l) => l.id) ?? []);
   const change = (part: Partial<typeof f>) => { setF({ ...f, ...part }); onDirty(true); };
   const save = useMutation({
     mutationFn: async () => {
-      const body = { name: f.name.trim(), scope: f.scope, trade_id: f.trade_id || null, deadline: toIso(f.deadline), line_ids: picked };
+      const body = { name: f.name.trim(), scope: f.scope, trade_id: f.trade_id || null, deadline: toIso(f.deadline), line_ids: picked, pricing: f.pricing };
       const path = `/projects/${project.id}/bids`;
       const headers = authHeaders(token);
       if (!bid) return (await api.post<{ id: string }>(path, body, { headers })).data.id;
@@ -184,7 +256,11 @@ function DraftForm({ bid, project, organization, token, refresh, onCreated, onDi
           <Field label="Deadline" type="datetime-local" value={f.deadline} hint="Your local time" onChange={(e) => change({ deadline: e.target.value })} />
         </div>
         <h3>Budget lines</h3>
-        <p className="field-hint">What this package pays for. Vendors never see the budget.</p>
+        <p className="field-hint">What this package pays for. Vendors see these names, never the amounts.</p>
+        <SelectField label="Vendors price" value={f.pricing} onChange={(e) => change({ pricing: e.target.value as "lines" | "total" })}>
+          <option value="lines">Each budget line</option>
+          <option value="total">One total for the package</option>
+        </SelectField>
         {budget.isError && <Notice>{getApiError(budget.error)}</Notice>}
         {budget.isSuccess && lines.length === 0 && <p className="field-hint">The project needs an approved budget first.</p>}
         <div className="bid-lines">
@@ -261,6 +337,34 @@ function Files({ bid, editable, path, token, refresh }: PartProps & { editable: 
   );
 }
 
+function Received({ bid, path, token, refresh }: PartProps) {
+  const open = useMutation({
+    mutationFn: async () => { await api.post(`${path}/${bid.id}/open`, null, { headers: authHeaders(token) }); },
+    onSuccess: refresh,
+  });
+  const count = `${bid.bids_received} bid${bid.bids_received === 1 ? "" : "s"} received.`;
+  if (bid.status === "cancelled" && !bid.opened_at) return null;
+  return (
+    <div className="stack bid-section">
+      <h3>Bids</h3>
+      {bid.status === "closed" && bid.bids_received > 0
+          ? (
+            <>
+              <p className="field-hint">{count} Prices are sealed until you open them. After that the deadline can't change.</p>
+              <div className="btn-row">
+                <button type="button" className="btn btn-primary" disabled={open.isPending}
+                  onClick={() => { if (window.confirm("Open the bids? After this the deadline can't change.")) open.mutate(); }}>
+                  {open.isPending ? <><Spinner />Opening…</> : "Open bids"}
+                </button>
+              </div>
+            </>
+          )
+          : <p className="field-hint">{count} {bid.status === "open" && "Prices are sealed until the deadline."}</p>}
+      {open.isError && <Notice>{getApiError(open.error)}</Notice>}
+    </div>
+  );
+}
+
 function Invited({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: boolean }) {
   const resend = useMutation({
     mutationFn: async (id: string) => { await api.post(`${path}/${bid.id}/invitations/${id}/resend`, null, { headers: authHeaders(token) }); },
@@ -273,8 +377,9 @@ function Invited({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: 
         {bid.invitations.map((i) => (
           <li key={i.id} className="team-row">
             <div className="person-text">
-              <span className="cell-title">{i.vendor_name} <Badge tone={i.opened_at ? "success" : "neutral"}>{i.opened_at ? "Opened" : "Sent"}</Badge></span>
-              <span className="cell-sub">{i.contact_name} · {i.email}{i.sent_at && ` · sent ${formatDateTime(i.sent_at)}`}</span>
+              <span className="cell-title">{i.vendor_name} <Badge tone={i.submitted_at ? "primary" : i.opened_at ? "success" : "neutral"}>{i.submitted_at ? "Bid received" : i.opened_at ? "Opened" : "Sent"}</Badge></span>
+              <span className="cell-sub">{i.contact_name} · {i.email}{i.submitted_at ? ` · bid ${formatDateTime(i.submitted_at)}${i.versions > 1 ? ` (version ${i.versions})` : ""}`
+                : i.sent_at && ` · sent ${formatDateTime(i.sent_at)}`}</span>
             </div>
             {canEdit && (
               <button type="button" className="btn btn-ghost btn-sm" disabled={resend.isPending}

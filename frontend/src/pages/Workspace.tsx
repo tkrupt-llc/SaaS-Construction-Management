@@ -22,20 +22,25 @@ import { ProjectSetupPage } from "./ProjectSetupPage";
 import { CostCodesPage } from "./CostCodesPage";
 import { TradesPage } from "./TradesPage";
 import { VendorsPage } from "./VendorsPage";
+import { BidsPage } from "./BidsPage";
+import { TemplatesPage } from "./TemplatesPage";
 import { SecurityPage } from "./SecurityPage";
 import { TeamPage } from "./TeamPage";
 
-export type Section = "overview" | "approvals" | "projects" | "vendors" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
+export type Section = "overview" | "approvals" | "projects" | "bids" | "vendors" | "templates" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
 export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string }
-  | { kind: "request"; id: string } | { kind: "project"; id: string } | { kind: "new_project" };
+  | { kind: "request"; id: string } | { kind: "project"; id: string } | { kind: "new_project" }
+  | { kind: "bid_package"; projectId: string; packageId: string };
 
 const PAGES: Record<Section, { label: string; icon: IconName }> = {
   overview: { label: "Overview", icon: "home" },
   approvals: { label: "Approvals", icon: "inbox" },
   projects: { label: "Projects", icon: "folder" },
+  bids: { label: "Bids", icon: "file" },
   vendors: { label: "Vendors", icon: "users" },
+  templates: { label: "Templates", icon: "layers" },
   organization: { label: "Organization", icon: "building" },
   team: { label: "Team", icon: "users" },
   roles: { label: "Roles", icon: "shield" },
@@ -56,7 +61,9 @@ const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
   { id: "overview", group: "Workspace" },
   { id: "approvals", group: "Workspace" },
   { id: "projects", group: "Workspace" },
+  { id: "bids", group: "Workspace" },
   { id: "vendors", group: "Workspace" },
+  { id: "templates", group: "Workspace", permission: "templates.manage" },
   { id: "organization", group: "Settings", permission: "organization.manage" },
   { id: "team", group: "Settings", permission: "members.view" },
   { id: "roles", group: "Settings", permission: "roles.manage" },
@@ -169,7 +176,11 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
           {current === "projects" && <ProjectsPage organization={organization} token={token} can={can}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "project_setup" && <ProjectSetupPage organization={organization} token={token} />}
-          {current === "vendors" && <VendorsPage organization={organization} token={token} canManage={can("vendors.manage")} />}
+          {current === "bids" && <BidsPage organization={organization} token={token}
+            onOpen={(projectId, packageId) => go("projects", { kind: "bid_package", projectId, packageId })} />}
+          {current === "vendors" && <VendorsPage organization={organization} token={token} canManage={can("vendors.manage")}
+            onOpenPackage={(projectId, packageId) => go("projects", { kind: "bid_package", projectId, packageId })} />}
+          {current === "templates" && <TemplatesPage organization={organization} token={token} />}
           {current === "trades" && <TradesPage organization={organization} token={token} />}
           {current === "cost_codes" && <CostCodesPage organization={organization} token={token} />}
           {current === "approval_rules" && <ApprovalRulesPage organization={organization} token={token} canViewMembers={can("members.view")} />}

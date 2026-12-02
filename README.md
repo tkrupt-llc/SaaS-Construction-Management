@@ -169,6 +169,9 @@ A project's Bids tab holds packages: scope, deadline, files (private `bid-files`
 lines of the approved budget. Project editors, and Manage vendors, invite vendors by email with
 a link that needs no login and works until the deadline (`magic_link_tokens` holds its hash).
 Vendors see scope and files through `/vendor-bids`, never the budget or other vendors.
+They price each line of the package there, and may replace their bid until the deadline. Bids are
+sealed (`bid_submissions` is readable only through the API) until someone who runs bidding opens
+them after the deadline, which then cannot move; they are compared against the budget.
 
 ### Schedule
 

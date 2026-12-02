@@ -75,6 +75,7 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   intent: Intent | null; onIntentHandled: () => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [packageId, setPackageId] = useState<string | undefined>(undefined);
   const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState<ProjectStatus | "">("");
   const [type, setType] = useState("");
@@ -86,7 +87,8 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   // Opened from the command bar.
   useEffect(() => {
     if (!intent) return;
-    if (intent.kind === "project") setOpenId(intent.id);
+    if (intent.kind === "project") { setOpenId(intent.id); setPackageId(undefined); }
+    if (intent.kind === "bid_package") { setOpenId(intent.projectId); setPackageId(intent.packageId); }
     if (intent.kind === "new_project" && canCreate) setCreating(true);
     onIntentHandled();
   }, [intent, onIntentHandled, canCreate]);
@@ -111,7 +113,8 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   ], []);
 
   if (openId) {
-    return <ProjectPage organization={organization} token={token} projectId={openId} can={can} onBack={() => setOpenId(null)} />;
+    return <ProjectPage key={`${openId}:${packageId ?? ""}`} organization={organization} token={token} projectId={openId} can={can}
+      packageId={packageId} onBack={() => { setOpenId(null); setPackageId(undefined); }} />;
   }
 
   return (

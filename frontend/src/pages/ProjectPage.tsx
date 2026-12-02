@@ -11,19 +11,24 @@ import { SidePanel } from "../components/SidePanel";
 import { ApprovalRulesList } from "./ApprovalRulesPage";
 import { ProjectBidsTab } from "./ProjectBidsTab";
 import { ProjectBudgetTab } from "./ProjectBudgetTab";
+import { ProjectContractsTab } from "./ProjectContractsTab";
 import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
 import { ProjectScheduleTab } from "./ProjectScheduleTab";
 import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 
-type Tab = "overview" | "phases" | "budget" | "bids" | "schedule" | "team" | "settings";
+type Tab = "overview" | "phases" | "budget" | "bids" | "contracts" | "schedule" | "team" | "settings";
 
 /** One project: its details, work phases, budget, bids, team and settings. */
-export function ProjectPage({ organization, token, projectId, can, onBack }: {
+export function ProjectPage({ organization, token, projectId, can, onBack, packageId }: {
   organization: Organization; token: string; projectId: string; can: (permission: string) => boolean; onBack: () => void;
+  /** Open the Bids tab on this package. */
+  packageId?: string;
 }) {
   const query = useProject(token, organization.id, projectId);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(packageId ? "bids" : "overview");
+  // A contract opened from its bid package.
+  const [contractId, setContractId] = useState<string | undefined>();
   const queryClient = useQueryClient();
   const project = query.data;
   const refresh = (updated?: ProjectDetail) => {
@@ -47,6 +52,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
     { id: "phases", label: "Phases" },
     { id: "budget", label: "Budget" },
     { id: "bids", label: "Bids" },
+    { id: "contracts", label: "Contracts" },
     { id: "schedule", label: "Schedule" },
     { id: "team", label: `Team (${project.team.length})` },
     { id: "settings", label: "Settings" },
@@ -75,7 +81,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
       <div className="tabs" role="tablist" aria-label="Project">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-            className={`tab${tab === t.id ? " active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>
+            className={`tab${tab === t.id ? " active" : ""}`} onClick={() => { setContractId(undefined); setTab(t.id); }}>{t.label}</button>
         ))}
       </div>
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
@@ -86,7 +92,10 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
         </div>
       )}
       {tab === "budget" && <ProjectBudgetTab project={project} organization={organization} token={token} />}
-      {tab === "bids" && <ProjectBidsTab project={project} organization={organization} token={token} />}
+      {tab === "bids" && <ProjectBidsTab project={project} organization={organization} token={token} initialPackageId={packageId}
+        onOpenContract={(id) => { setContractId(id); setTab("contracts"); }} />}
+      {tab === "contracts" && <ProjectContractsTab key={contractId ?? "list"} project={project} organization={organization} token={token}
+        initialContractId={contractId} />}
       {tab === "schedule" && <ProjectScheduleTab project={project} organizationId={organization.id} token={token} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}

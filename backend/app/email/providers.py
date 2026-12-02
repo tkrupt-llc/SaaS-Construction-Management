@@ -58,6 +58,8 @@ class ConsoleProvider:
         safe_to = re.sub(r"[^A-Za-z0-9@._-]", "_", message.to)
         path = self.folder / f"{stamp}-{safe_to}-{message.reference[:8]}.eml"
         path.write_text(_mime(message, get_settings().email_from_address).as_string(), encoding="utf-8")
+        # The .eml wraps long lines, which breaks links copied from it; the .txt keeps them whole.
+        path.with_suffix(".txt").write_text(f"To: {message.to}\nSubject: {message.subject}\n\n{message.text}\n", encoding="utf-8")
         print(f"[email] to {message.to}: {message.subject} ({path})")
         return f"console-{uuid.uuid4()}"
 

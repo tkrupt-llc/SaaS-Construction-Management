@@ -19,3 +19,7 @@ dist/
 .claude/
 # Emails saved by the console email provider
 backend/.mail/
+backend/.esign/
+# DocuSign private keys stay out of git
+*.pem
+*.key

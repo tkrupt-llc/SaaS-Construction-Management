@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, authHeaders, getApiError, type Organization } from "../lib/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, authHeaders, getApiError, type ContractSigner, type Organization } from "../lib/api";
 import { MONTHS, currencyOptions, formatDate, normalizeSlugInput, timezoneOptions } from "../lib/format";
 import { useHolidays } from "../lib/queries";
 import { Card, Field, Notice, PageHeader, SelectField, Spinner } from "../components/ui";
@@ -16,6 +16,8 @@ export function OrganizationPage({ organization, token, canEdit }: { organizatio
       <PageHeader title="Organization settings" description="Company details and regional defaults." />
       <div className="stack-lg">
         <ProfileCard organization={organization} token={token} canEdit={canEdit} />
+        <ContractDefaultsCard organization={organization} token={token} canEdit={canEdit} />
+        <ContractSignersCard organization={organization} token={token} canEdit={canEdit} />
         <TaxCodesCard organization={organization} token={token} />
         <EmailSettingsCard organization={organization} token={token} canEdit={canEdit} />
         {/* Every registered module except those on the Security page; each module's
@@ -174,6 +176,123 @@ function HolidaysCard({ organization, token, canEdit }: { organization: Organiza
           </form>
         )}
       </div>
+    </Card>
+  );
+}
+
+type ContractDefaults = { retention_rate: number; payment_terms_days: number; reminder_days: number; expire_days: number };
+
+/** Task 8.10 (small): what new contracts start with; each contract can change them while it's a draft. */
+function ContractDefaultsCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
+  const queryKey = ["contract-defaults", organization.id];
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey,
+    queryFn: async () => (await api.get<ContractDefaults>("/organizations/contract-defaults", { headers: authHeaders(token) })).data,
+  });
+  type Form = { retention_rate: string; payment_terms_days: string; reminder_days: string; expire_days: string };
+  const [form, setForm] = useState<Form | null>(null);
+  const current: Form | null = form ?? (query.data ? {
+    retention_rate: String(query.data.retention_rate), payment_terms_days: String(query.data.payment_terms_days),
+    reminder_days: String(query.data.reminder_days), expire_days: String(query.data.expire_days),
+  } : null);
+  const save = useMutation({
+    mutationFn: async () => (await api.put<ContractDefaults>("/organizations/contract-defaults", {
+      retention_rate: Number(current?.retention_rate), payment_terms_days: Number(current?.payment_terms_days),
+      reminder_days: Number(current?.reminder_days), expire_days: Number(current?.expire_days),
+    }, { headers: authHeaders(token) })).data,
+    onSuccess: (data) => { queryClient.setQueryData(queryKey, data); setForm(null); },
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate();
+  }
+  return (
+    <form onSubmit={submit}>
+      <Card title="Contract defaults" description="New contracts start with these. Each contract can change them while it's a draft."
+        footer={canEdit && current && (
+          <>
+            <div className="card-footer-status">
+              {save.isError && <span className="text-danger">{getApiError(save.error)}</span>}
+              {save.isSuccess && !form && <span className="text-success">Changes saved.</span>}
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={!form || save.isPending}>
+              {save.isPending ? <><Spinner />Saving…</> : "Save changes"}
+            </button>
+          </>
+        )}>
+        {query.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
+        {query.isError && <Notice>{getApiError(query.error)}</Notice>}
+        {current && (
+          <fieldset className="form-grid" disabled={!canEdit || save.isPending}>
+            <Field label="Retention (%)" type="number" min={0} max={100} step="0.01" required value={current.retention_rate}
+              onChange={(e) => setForm({ ...current, retention_rate: e.target.value })}
+              hint="Held back from each payment until the work is done. Often 5 or 10%." />
+            <Field label="Payment terms (days)" type="number" min={0} max={365} step={1} required value={current.payment_terms_days}
+              onChange={(e) => setForm({ ...current, payment_terms_days: e.target.value })}
+              hint="Days to pay an approved invoice." />
+            <Field label="E-signature reminders (every N days)" type="number" min={0} max={30} step={1} required value={current.reminder_days}
+              onChange={(e) => setForm({ ...current, reminder_days: e.target.value })}
+              hint="Whoever hasn't signed yet is reminded this often. 0 = no reminders." />
+            <Field label="Signing link expires after (days)" type="number" min={1} max={365} step={1} required value={current.expire_days}
+              onChange={(e) => setForm({ ...current, expire_days: e.target.value })}
+              hint="An unsigned contract stops being signable after this. DocuSign's usual is 120." />
+          </fieldset>
+        )}
+      </Card>
+    </form>
+  );
+}
+
+/** Who signs contracts for the company; one is chosen when a contract is sent for signature. */
+function ContractSignersCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
+  const queryKey = ["contract-signers", organization.id];
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey,
+    queryFn: async () => (await api.get<ContractSigner[]>("/contract-signers", { headers: authHeaders(token) })).data,
+  });
+  const [form, setForm] = useState({ full_name: "", email: "", title: "" });
+  const add = useMutation({
+    mutationFn: async () => (await api.post<ContractSigner[]>("/contract-signers", form, { headers: authHeaders(token) })).data,
+    onSuccess: (data) => { queryClient.setQueryData(queryKey, data); setForm({ full_name: "", email: "", title: "" }); },
+  });
+  const toggle = useMutation({
+    mutationFn: async (s: ContractSigner) => (await api.put<ContractSigner[]>(`/contract-signers/${s.id}`,
+      { full_name: s.full_name, email: s.email, title: s.title, is_active: !s.is_active }, { headers: authHeaders(token) })).data,
+    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
+  });
+  const rows = query.data ?? [];
+  return (
+    <Card title="Contract signers" description="People who sign contracts for your company. You pick one when you send a contract for signature; the vendor signs first, then them.">
+      {query.isError && <Notice>{getApiError(query.error)}</Notice>}
+      {rows.length === 0 && query.isSuccess && <p className="field-hint">No signers yet.</p>}
+      <ul className="team-list">
+        {rows.map((s) => (
+          <li key={s.id} className="team-row">
+            <div className="person-text">
+              <span className="cell-title">{s.full_name}{!s.is_active && " (off)"}</span>
+              <span className="cell-sub">{[s.title, s.email].filter(Boolean).join(" · ")}</span>
+            </div>
+            {canEdit && (
+              <button type="button" className="btn btn-secondary btn-sm" disabled={toggle.isPending} onClick={() => toggle.mutate(s)}>
+                {s.is_active ? "Turn off" : "Turn on"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+          <div className="form-grid">
+            <Field label="Name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} required maxLength={255} />
+            <Field label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required maxLength={255} />
+            <Field label="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={255} placeholder="President" />
+          </div>
+          {(add.error ?? toggle.error) && <Notice>{getApiError(add.error ?? toggle.error)}</Notice>}
+          <div className="btn-row"><button type="submit" className="btn btn-primary" disabled={add.isPending}>Add signer</button></div>
+        </form>
+      )}
     </Card>
   );
 }

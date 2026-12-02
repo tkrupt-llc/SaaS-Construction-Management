@@ -193,7 +193,7 @@ def test_the_vendors_link(service, org, pm, lines):
     assert seen.status_code == 200, seen.text
     body = seen.json()
     assert set(body) == {"organization_name", "project_name", "vendor_name", "package_name", "deadline", "timezone",
-                         "status", "scope", "trade_name", "files"}
+                         "status", "scope", "trade_name", "files", "lines", "currency", "my_bid", "pricing"}
     assert body["status"] == "open" and body["vendor_name"] == v["company_name"] and body["scope"] == "Wire the tower"
     assert w["company_name"] not in seen.text and "1500" not in seen.text and "budget" not in seen.text
     assert visit(link).status_code == 200                                # reusable until the deadline

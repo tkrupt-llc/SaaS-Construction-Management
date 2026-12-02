@@ -3,7 +3,9 @@ and records the outcome (fn_complete_email retries a failure later, up to 5
 attempts). run_forever is started with the app; tests call process_due."""
 import asyncio
 import logging
+import time
 
+from .. import esign
 from ..config import get_settings
 from ..db import get_service_client
 from .providers import EmailMessage, Provider, get_provider
@@ -11,6 +13,8 @@ from .templates import APP_NAME, render
 
 log = logging.getLogger(__name__)
 INTERVAL_SECONDS = 30
+EXPIRY_CHECK_SECONDS = 15 * 60
+ESIGN_CHECK_SECONDS = 2 * 60  # contracts out for signature, followed without a webhook  # the emails go once a day; checking often catches each company's morning
 
 
 def process_due(provider: Provider, limit: int = 20, organization_id: str | None = None) -> int:
@@ -96,10 +100,23 @@ def process_due_reminders(limit: int = 50) -> int:
     return completed
 
 
+def queue_vendor_expiry_emails() -> int:
+    """Queue today's expiring-document emails; the database sends each one once a day."""
+    return get_service_client().rpc("fn_queue_vendor_expiry_emails", {}).execute().data
+
+
 async def run_forever() -> None:
     provider = get_provider()
+    last_expiry_check = 0.0
+    last_esign_check = 0.0
     while True:
         try:
+            if time.monotonic() - last_expiry_check >= EXPIRY_CHECK_SECONDS:
+                await asyncio.to_thread(queue_vendor_expiry_emails)
+                last_expiry_check = time.monotonic()
+            if time.monotonic() - last_esign_check >= ESIGN_CHECK_SECONDS:
+                await asyncio.to_thread(esign.sync_active)
+                last_esign_check = time.monotonic()
             await asyncio.to_thread(process_due_reminders)
             await asyncio.to_thread(process_due, provider)
         except Exception:  # the database may be briefly unreachable; try again next round

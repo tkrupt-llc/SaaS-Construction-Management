@@ -3,7 +3,6 @@ import { supabase } from "./supabase";
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
-  headers: { "Content-Type": "application/json" },
 });
 
 api.interceptors.request.use(async (config) => {
@@ -243,6 +242,18 @@ export type ApprovalSubject = {
     to: BudgetLineMove; from: BudgetLineMove | null; total: { before: number; after: number } | null;
   };
   budget?: { total: number; lines: { id: string; label: string; amount: number; is_contingency: boolean }[] };
+  award?: {
+    package_name: string; vendor_name: string; amount: number; budget: number; reason: string | null; notify_others: boolean;
+    pricing: "lines" | "total"; includes_tax: boolean; exclusions: string | null; start_date: string | null; notes: string | null;
+    lines: { id: string; label: string; budget: number; price: number | null }[];
+    others: { vendor_name: string; total: number; includes_tax: boolean; complete: boolean }[];
+  };
+  change_order?: {
+    code: string; title: string; description: string | null; amount: number; schedule_days: number;
+    contract_number: string; contract_title: string | null; vendor_name: string; original_amount: number;
+    contract_amount: number; after: number | null; end_date: string | null;
+    lines: { label: string; change: number; budget: number; on_contract: number; after: number | null }[];
+  };
   schedule?: {
     start: string | null; end: string | null;
     tasks: { id: string; name: string; phase_name: string | null; start_date: string | null; end_date: string | null; baseline_end: string | null }[];
@@ -482,6 +493,13 @@ export type BudgetHealthRow = {
   over_budget: boolean;
 };
 
+/** The package's latest award request (Task 8.9). */
+export type BidAward = {
+  id: string; status: "in_review" | "awarded" | "rejected" | "withdrawn" | "cancelled"; bid_id: string; vendor_id: string;
+  vendor_name: string; amount: number; reason: string | null; run_id: string | null; notify_others: boolean;
+  requested_at: string; awarded_at: string | null;
+};
+
 export type BidPackage = {
   id: string;
   name: string;
@@ -489,14 +507,34 @@ export type BidPackage = {
   trade_id: string | null;
   trade_name: string | null;
   deadline: string | null;
-  status: "draft" | "open" | "closed" | "evaluating" | "cancelled";
+  opened_at: string | null;
+  /** lines: vendors price each budget line. total: one price for the package. */
+  pricing: "lines" | "total";
+  bids_received: number;
+  status: "draft" | "open" | "closed" | "evaluating" | "awarded" | "cancelled";
+  award: BidAward | null;
   budget: number;
   lines: { id: string; label: string; budget: number }[];
   files: { id: string; file_name: string; file_size: number }[];
   invitations: {
     id: string; vendor_id: string; vendor_name: string; contact_name: string; email: string;
     status: string; sent_at: string | null; opened_at: string | null;
+    submitted_at: string | null; versions: number;
   }[];
+};
+
+/** A bid's content. prices: by budget line id; a line left out was not priced. */
+export type BidContent = {
+  version: number; submitted_at: string; total: number; exclusions: string | null; notes: string | null;
+  start_date: string | null; includes_tax: boolean; prices: Record<string, number>;
+  files: { id: string; file_name: string; file_size: number }[];
+};
+
+export type BidComparison = {
+  opened_at: string; opened_by: string; pricing: "lines" | "total"; award: BidAward | null;
+  lines: { id: string; label: string; budget: number }[];
+  bids: (BidContent & { id: string; vendor_id: string; vendor_name: string })[];
+  no_bid: string[];
 };
 
 export type ProjectBids = { can_edit: boolean; packages: BidPackage[] };
@@ -565,4 +603,38 @@ export type WbsItemRow = {
   position: number;
   is_active: boolean;
   in_use: boolean;
+};
+
+export type ContractStatus = "draft" | "executed" | "terminated";
+export type ContractType = "subcontract" | "purchase_order";
+
+export type ContractRow = {
+  id: string; contract_number: string; contract_type: ContractType; status: ContractStatus; title: string | null;
+  amount: number; currency: string; vendor_id: string; vendor_name: string; package_id: string | null;
+  signed_at: string | null; created_at: string; signature_status?: SignatureStatus | null;
+};
+
+export type ContractLine = { line_id: string; label: string; budget: number; remaining: number; amount: number; bid: number | null };
+export type ContractFile = { id: string; file_name: string; file_size: number; created_at?: string };
+
+export type ContractDetail = ContractRow & {
+  scope: string | null; retention_rate: number | null; payment_terms_days: number | null;
+  start_date: string | null; end_date: string | null; void_reason: string | null; award_id: string;
+  package_name: string | null; pricing: "lines" | "total" | null; can_edit: boolean;
+  lines: ContractLine[]; files: ContractFile[]; package_files: ContractFile[]; signature: ContractSignature | null;
+  original_amount: number; change_orders: ChangeOrder[];
+};
+
+export type SignatureStatus = "sent" | "delivered" | "signed" | "completed" | "declined" | "voided";
+export type ContractSignature = {
+  id: string; status: SignatureStatus; provider: "docusign" | "console"; signer_name: string; signer_email: string;
+  vendor_name: string; vendor_email: string; document_name: string; sent_at: string; vendor_signed_at: string | null;
+  completed_at: string | null; void_reason: string | null; reminder_days: number | null; expire_days: number | null;
+};
+export type ContractSigner = { id: string; full_name: string; email: string; title: string | null; is_active: boolean };
+
+export type ChangeOrder = {
+  id: string; code: string; title: string; description: string | null; amount: number; schedule_days: number;
+  status: "submitted" | "approved" | "rejected" | "cancelled"; run_id: string | null; created_at: string;
+  decided_at: string | null; requested_by: string | null; lines: { line_id: string; amount: number; label: string }[];
 };

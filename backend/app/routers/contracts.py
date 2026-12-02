@@ -1,0 +1,524 @@
+"""Tasks 8.10 (small) and 8.11, option A: contracts made from approved awards.
+
+Those who run bidding on the project create and change them (checked in the database
+functions); everyone who sees the project reads them. Draft → Signed → Void."""
+import logging
+import re
+import uuid
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from postgrest.exceptions import APIError
+from pydantic import BaseModel, Field
+
+from ..contract_fill import FIELDS, fill
+from .. import esign
+from ..context import Context
+from ..db import get_service_client
+from ..permissions import require_member, require_permission, require_visible_project
+from .bids import MAX_BYTES, _bucket, _checked, _remove, _rpc, _signed
+
+router = APIRouter(prefix="/projects/{project_id}/contracts", tags=["contracts"])
+defaults_router = APIRouter(prefix="/organizations/contract-defaults", tags=["contracts"])
+log = logging.getLogger(__name__)
+BUCKET = "contract-files"
+
+
+
+class ContractIn(BaseModel):
+    package_id: UUID
+    contract_type: Literal["subcontract", "purchase_order"] = "subcontract"
+
+
+class LineIn(BaseModel):
+    line_id: UUID
+    amount: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+
+
+class ContractEdit(BaseModel):
+    """Only the fields sent change."""
+    contract_type: Literal["subcontract", "purchase_order"] | None = None
+    title: str | None = Field(default=None, max_length=200)
+    scope: str | None = Field(default=None, max_length=20000)
+    start_date: date | None = None
+    end_date: date | None = None
+    retention_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    lines: list[LineIn] | None = Field(default=None, max_length=200)
+
+
+class SignIn(BaseModel):
+    signed_on: date
+
+
+class VoidIn(BaseModel):
+    reason: str = Field(max_length=2000)
+
+
+class DefaultsIn(BaseModel):
+    retention_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+    payment_terms_days: int = Field(ge=0, le=365)
+    reminder_days: int = Field(default=3, ge=0, le=30)   # 0 = no e-signature reminders
+    expire_days: int = Field(default=120, ge=1, le=365)
+
+
+def _params(ctx: Context, project_id: UUID, **extra) -> dict:
+    return {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id), **extra, "p_actor": ctx.user_id}
+
+
+def _detail(ctx: Context, project_id: UUID, contract_id: UUID | str) -> dict:
+    return _rpc("fn_contract", _params(ctx, project_id, p_contract_id=str(contract_id)))
+
+
+@router.get("")
+def list_contracts(project_id: UUID, ctx: Context = Depends(require_member)):
+    return _rpc("fn_contracts", _params(ctx, project_id))
+
+
+@router.post("", status_code=201)
+def create_contract(project_id: UUID, body: ContractIn, ctx: Context = Depends(require_member)):
+    made = _rpc("fn_create_contract", _params(ctx, project_id, p_package_id=str(body.package_id),
+                                              p_contract_type=body.contract_type))
+    return _detail(ctx, project_id, made)
+
+
+@router.get("/{contract_id}")
+def get_contract(project_id: UUID, contract_id: UUID, ctx: Context = Depends(require_member)):
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.patch("/{contract_id}")
+def update_contract(project_id: UUID, contract_id: UUID, body: ContractEdit, ctx: Context = Depends(require_member)):
+    _rpc("fn_save_contract", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                     p_data=body.model_dump(mode="json", exclude_unset=True)))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/sign")
+def sign_contract(project_id: UUID, contract_id: UUID, body: SignIn, ctx: Context = Depends(require_member)):
+    _rpc("fn_sign_contract", _params(ctx, project_id, p_contract_id=str(contract_id), p_signed_on=body.signed_on.isoformat()))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/void")
+def void_contract(project_id: UUID, contract_id: UUID, body: VoidIn, ctx: Context = Depends(require_member)):
+    _rpc("fn_void_contract", _params(ctx, project_id, p_contract_id=str(contract_id), p_reason=body.reason))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/files", status_code=201)
+def upload_file(project_id: UUID, contract_id: UUID, file: UploadFile = File(...), ctx: Context = Depends(require_member)):
+    _rpc("fn_contract_for_edit", _params(ctx, project_id, p_contract_id=str(contract_id)))  # may they, before storing
+    name, ext, mime, data = _checked(file)
+    path = f"{ctx.organization_id}/{contract_id}/{uuid.uuid4()}.{ext}"
+    try:
+        _bucket(BUCKET).upload(path, data, {"content-type": mime})
+    except Exception as exc:
+        log.exception("Contract file upload failed")
+        raise HTTPException(502, "The file could not be stored. Try again.") from exc
+    try:
+        _rpc("fn_add_contract_file", _params(ctx, project_id, p_contract_id=str(contract_id), p_file_name=name,
+                                             p_file_path=path, p_file_size=len(data)))
+    except Exception:
+        _remove([path], BUCKET)
+        raise
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.get("/{contract_id}/files/{file_id}/link")
+def file_link(project_id: UUID, contract_id: UUID, file_id: UUID, ctx: Context = Depends(require_member)):
+    """A link to download the file, valid for a minute. The package's files open from the package."""
+    require_visible_project(ctx, project_id)
+    found = (get_service_client().table("contract_files").select("file_path,file_name,contracts!inner(project_id)")
+             .eq("id", str(file_id)).eq("contract_id", str(contract_id)).eq("organization_id", ctx.organization_id)
+             .eq("contracts.project_id", str(project_id)).execute().data)
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found[0]["file_path"], found[0]["file_name"], BUCKET)
+
+
+@router.delete("/{contract_id}/files/{file_id}", status_code=204)
+def delete_file(project_id: UUID, contract_id: UUID, file_id: UUID, ctx: Context = Depends(require_member)):
+    _remove([_rpc("fn_delete_contract_file", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                                     p_file_id=str(file_id)))], BUCKET)
+    return Response(status_code=204)
+
+
+def _defaults(ctx: Context) -> dict:
+    row = (get_service_client().table("organization_settings")
+           .select("default_retention_rate,payment_terms_days,esign_reminder_days,esign_expire_days")
+           .eq("organization_id", ctx.organization_id).execute().data)
+    row = row[0] if row else {"default_retention_rate": 0, "payment_terms_days": 30, "esign_reminder_days": 3,
+                              "esign_expire_days": 120}
+    return {"retention_rate": row["default_retention_rate"], "payment_terms_days": row["payment_terms_days"],
+            "reminder_days": row["esign_reminder_days"], "expire_days": row["esign_expire_days"]}
+
+
+@defaults_router.get("")
+def get_defaults(ctx: Context = Depends(require_member)):
+    """Retention and payment terms that new contracts start with."""
+    return _defaults(ctx)
+
+
+@defaults_router.put("")
+def save_defaults(body: DefaultsIn, ctx: Context = Depends(require_permission("organization.manage"))):
+    _rpc("fn_save_contract_defaults", {"p_organization_id": ctx.organization_id, "p_retention_rate": str(body.retention_rate),
+                                       "p_payment_terms_days": body.payment_terms_days,
+                                       "p_reminder_days": body.reminder_days, "p_expire_days": body.expire_days,
+                                       "p_actor": ctx.user_id})
+    return _defaults(ctx)
+
+
+# Task 8.10, option A: the company's own contract documents, by contract type. Everyone
+# reads them (a contract offers its type's templates); Manage templates changes them.
+templates_router = APIRouter(prefix="/contract-templates", tags=["contracts"])
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+TEMPLATE_FIELDS = "id,contract_type,name,file_name,file_size,created_at"
+
+
+def _template_file(file: UploadFile) -> tuple[str, str, str, bytes]:
+    """A Word (.docx) or PDF file; the content decides what it is."""
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "The file must be 25 MB or smaller")
+    name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", (file.filename or "").strip())[-200:]
+    if data.startswith(b"%PDF-"):
+        kind = ("pdf", "application/pdf")
+    elif data.startswith(b"PK\x03\x04") and name.lower().endswith(".docx"):
+        kind = ("docx", DOCX)
+    else:
+        raise HTTPException(422, "Upload a Word (.docx) or PDF file")
+    return name or f"template.{kind[0]}", kind[0], kind[1], data
+
+
+def _templates(ctx: Context) -> list[dict]:
+    return (get_service_client().table("contract_templates").select(TEMPLATE_FIELDS)
+            .eq("organization_id", ctx.organization_id).order("contract_type").order("name").execute().data)
+
+
+@templates_router.get("")
+def list_templates(ctx: Context = Depends(require_member)):
+    return _templates(ctx)
+
+
+@templates_router.post("", status_code=201)
+def add_template(name: str = Form(max_length=200), contract_type: Literal["subcontract", "purchase_order"] = Form(),
+                 file: UploadFile = File(...), ctx: Context = Depends(require_permission("templates.manage"))):
+    name = " ".join(name.split())
+    if not name:
+        raise HTTPException(422, "Give the template a name")
+    db = get_service_client()
+    taken = (db.table("contract_templates").select("id,name").eq("organization_id", ctx.organization_id)
+             .eq("contract_type", contract_type).execute().data)
+    if any(t["name"].lower() == name.lower() for t in taken):
+        raise HTTPException(409, "A template of this type already has that name")
+    file_name, ext, mime, data = _template_file(file)
+    path = f"{ctx.organization_id}/templates/{uuid.uuid4()}.{ext}"
+    try:
+        _bucket(BUCKET).upload(path, data, {"content-type": mime})
+    except Exception as exc:
+        log.exception("Contract template upload failed")
+        raise HTTPException(502, "The file could not be stored. Try again.") from exc
+    try:
+        row = db.table("contract_templates").insert({
+            "organization_id": ctx.organization_id, "contract_type": contract_type, "name": name, "file_name": file_name,
+            "file_path": path, "file_size": len(data), "uploaded_by": ctx.user_id}).execute().data[0]
+    except APIError as exc:
+        _remove([path], BUCKET)
+        raise HTTPException(409, "A template of this type already has that name") from exc
+    return {k: row[k] for k in TEMPLATE_FIELDS.split(",")}
+
+
+@templates_router.get("/{template_id}/link")
+def template_link(template_id: UUID, ctx: Context = Depends(require_member)):
+    found = (get_service_client().table("contract_templates").select("file_path,file_name")
+             .eq("id", str(template_id)).eq("organization_id", ctx.organization_id).execute().data)
+    if not found:
+        raise HTTPException(404, "Template not found")
+    return _signed(found[0]["file_path"], found[0]["file_name"], BUCKET)
+
+
+@templates_router.delete("/{template_id}", status_code=204)
+def delete_template(template_id: UUID, ctx: Context = Depends(require_permission("templates.manage"))):
+    gone = (get_service_client().table("contract_templates").delete()
+            .eq("id", str(template_id)).eq("organization_id", ctx.organization_id).execute().data)
+    if not gone:
+        raise HTTPException(404, "Template not found")
+    _remove([gone[0]["file_path"]], BUCKET)
+    return Response(status_code=204)
+
+
+@templates_router.get("/placeholders")
+def placeholders(ctx: Context = Depends(require_member)):
+    """What a Word template can contain, as {{name}}."""
+    return [{"name": k, "description": v} for k, v in FIELDS.items()]
+
+
+@router.get("/{contract_id}/templates/{template_id}/filled")
+def filled_template(project_id: UUID, contract_id: UUID, template_id: UUID, ctx: Context = Depends(require_member)):
+    """The company's Word template with this contract's details filled in."""
+    document, name = _filled(ctx, project_id, _detail(ctx, project_id, contract_id), template_id)
+    return Response(document, media_type=DOCX, headers={"Content-Disposition": f'attachment; filename="{name}.docx"'})
+
+
+def _filled(ctx: Context, project_id: UUID, contract: dict, template_id: UUID) -> tuple[bytes, str]:
+    """A Word template filled in for the contract, and a file name for it (without .docx)."""
+    db = get_service_client()
+    found = (db.table("contract_templates").select("file_path,name,contract_type")
+             .eq("id", str(template_id)).eq("organization_id", ctx.organization_id).execute().data)
+    if not found:
+        raise HTTPException(404, "Template not found")
+    template = found[0]
+    if not template["file_path"].endswith(".docx"):
+        raise HTTPException(422, "Only Word (.docx) templates can be filled in; download the PDF as it is")
+    try:
+        data = _bucket(BUCKET).download(template["file_path"])
+    except Exception as exc:
+        log.exception("Contract template download failed")
+        raise HTTPException(502, "The template could not be opened. Try again.") from exc
+
+    organization = db.table("organizations").select("name").eq("id", ctx.organization_id).execute().data[0]
+    project = db.table("projects").select("name").eq("id", str(project_id)).execute().data[0]
+    vendor = (db.table("vendors").select("address,city,state,zip_code,vendor_contacts(full_name,email,is_primary)")
+              .eq("id", contract["vendor_id"]).execute().data[0])
+    primary = next((c for c in vendor.get("vendor_contacts") or [] if c["is_primary"]), None)
+    extra = {
+        "organization_name": organization["name"],
+        "project_name": project["name"],
+        "vendor_address": ", ".join(x for x in (vendor.get("address"), vendor.get("city"),
+                                                " ".join(filter(None, (vendor.get("state"), vendor.get("zip_code")))))
+                                    if x),
+        "vendor_contact": primary["full_name"] if primary else "",
+        "vendor_email": primary["email"] if primary else "",
+    }
+    try:
+        document = fill(data, contract, extra)
+    except Exception as exc:  # a damaged or unusual file
+        log.exception("Filling contract template %s failed", template_id)
+        raise HTTPException(422, "This Word file could not be filled in. Check that it opens in Word.") from exc
+    name = re.sub(r"[^A-Za-z0-9 ._-]", "", f"{contract['contract_number']} {template['name']}").strip() or "contract"
+    return document, name
+
+
+# Starter templates, the way Autodesk offers a sample per document type: plain documents
+# with the placeholders in place, to download or add to the company's templates.
+STARTERS = {
+    "subcontract": ("Starter subcontract", "subcontract.docx"),
+    "purchase_order": ("Starter purchase order", "purchase_order.docx"),
+}
+STARTER_DIR = Path(__file__).resolve().parents[1] / "starter_templates"
+
+
+@templates_router.get("/starters")
+def starters(ctx: Context = Depends(require_member)):
+    return [{"contract_type": k, "name": name, "file_name": file} for k, (name, file) in STARTERS.items()]
+
+
+@templates_router.get("/starters/{contract_type}")
+def download_starter(contract_type: Literal["subcontract", "purchase_order"], ctx: Context = Depends(require_member)):
+    name, file = STARTERS[contract_type]
+    return Response((STARTER_DIR / file).read_bytes(), media_type=DOCX,
+                    headers={"Content-Disposition": f'attachment; filename="{name}.docx"'})
+
+
+@templates_router.post("/starters/{contract_type}", status_code=201)
+def add_starter(contract_type: Literal["subcontract", "purchase_order"],
+                ctx: Context = Depends(require_permission("templates.manage"))):
+    """Adds the starter to the company's templates, to use as it is or replace later."""
+    name, file = STARTERS[contract_type]
+    data = (STARTER_DIR / file).read_bytes()
+    db = get_service_client()
+    taken = (db.table("contract_templates").select("name").eq("organization_id", ctx.organization_id)
+             .eq("contract_type", contract_type).execute().data)
+    if any(t["name"].lower() == name.lower() for t in taken):
+        raise HTTPException(409, "The starter is already in your templates")
+    path = f"{ctx.organization_id}/templates/{uuid.uuid4()}.docx"
+    try:
+        _bucket(BUCKET).upload(path, data, {"content-type": DOCX})
+    except Exception as exc:
+        log.exception("Starter template upload failed")
+        raise HTTPException(502, "The template could not be stored. Try again.") from exc
+    try:
+        row = db.table("contract_templates").insert({
+            "organization_id": ctx.organization_id, "contract_type": contract_type, "name": name,
+            "file_name": f"{name}.docx", "file_path": path, "file_size": len(data), "uploaded_by": ctx.user_id}).execute().data[0]
+    except APIError as exc:
+        _remove([path], BUCKET)
+        raise HTTPException(409, "The starter is already in your templates") from exc
+    return {k: row[k] for k in TEMPLATE_FIELDS.split(",")}
+
+
+# ---------------------------------------------------------------------------
+# E-signature (Phase Decisions: one platform DocuSign account; the upload stays as the
+# fallback). The vendor's primary contact signs first, then the company signer.
+# ---------------------------------------------------------------------------
+signers_router = APIRouter(prefix="/contract-signers", tags=["contracts"])
+
+
+class SignerIn(BaseModel):
+    full_name: str = Field(max_length=255)
+    email: str = Field(max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    title: str | None = Field(default=None, max_length=255)
+    is_active: bool = True
+
+
+class SendIn(BaseModel):
+    signer_id: UUID
+    template_id: UUID | None = None  # a Word template, filled in for this contract
+    file_id: UUID | None = None      # or a file already on the contract
+    message: str = Field(default="", max_length=2000)
+
+
+class CancelIn(BaseModel):
+    reason: str = Field(max_length=2000)
+
+
+class SimulateIn(BaseModel):
+    event: Literal["vendor_signed", "completed", "declined"]
+
+
+@signers_router.get("")
+def list_signers(ctx: Context = Depends(require_member)):
+    return _rpc("fn_contract_signers", {"p_organization_id": ctx.organization_id})
+
+
+def _save_signer(ctx: Context, signer_id: UUID | None, body: SignerIn):
+    _rpc("fn_save_contract_signer", {"p_organization_id": ctx.organization_id,
+                                     "p_signer_id": str(signer_id) if signer_id else None,
+                                     "p_full_name": body.full_name, "p_email": body.email, "p_title": body.title,
+                                     "p_is_active": body.is_active, "p_actor": ctx.user_id})
+    return _rpc("fn_contract_signers", {"p_organization_id": ctx.organization_id})
+
+
+@signers_router.post("", status_code=201)
+def add_signer(body: SignerIn, ctx: Context = Depends(require_permission("organization.manage"))):
+    return _save_signer(ctx, None, body)
+
+
+@signers_router.put("/{signer_id}")
+def update_signer(signer_id: UUID, body: SignerIn, ctx: Context = Depends(require_permission("organization.manage"))):
+    return _save_signer(ctx, signer_id, body)
+
+
+@router.post("/{contract_id}/signature/send")
+def send_for_signature(project_id: UUID, contract_id: UUID, body: SendIn, ctx: Context = Depends(require_member)):
+    """Sends the document to the vendor's primary contact, then the company signer."""
+    if (body.template_id is None) == (body.file_id is None):
+        raise HTTPException(422, "Choose a template or a file to send")
+    who = _rpc("fn_esign_prepare", _params(ctx, project_id, p_contract_id=str(contract_id), p_signer_id=str(body.signer_id)))
+    contract = _detail(ctx, project_id, contract_id)
+    if body.template_id:
+        document, name = _filled(ctx, project_id, contract, body.template_id)
+        file_name = f"{name}.docx"
+    else:
+        found = next((f for f in contract["files"] if f["id"] == str(body.file_id)), None)
+        if not found:
+            raise HTTPException(404, "File not found")
+        if not found["file_name"].lower().endswith((".pdf", ".docx")):
+            raise HTTPException(422, "Send a PDF or Word file")
+        path = (get_service_client().table("contract_files").select("file_path").eq("id", str(body.file_id))
+                .execute().data[0]["file_path"])
+        try:
+            document = _bucket(BUCKET).download(path)
+        except Exception as exc:
+            log.exception("Contract file download failed")
+            raise HTTPException(502, "The file could not be opened. Try again.") from exc
+        file_name = found["file_name"]
+    provider = esign.get_provider()
+    timing = _defaults(ctx)
+    subject = f"Please sign: {who['contract_number']} {who['title'] or ''}".strip()
+    message = body.message.strip() or f"{who['organization_name']} has sent you {who['contract_number']} to sign."
+    try:
+        envelope_id = provider.send(esign.SignRequest(document, file_name, subject, message, [
+            esign.Signer(who["vendor_name"] or who["vendor_company"], who["vendor_email"], "/vendor_sig/"),
+            esign.Signer(who["signer_name"], who["signer_email"], "/owner_sig/")],
+            reminder_days=timing["reminder_days"], expire_days=timing["expire_days"]))
+    except Exception as exc:
+        log.exception("Sending contract %s for signature failed", contract_id)
+        raise HTTPException(502, f"The contract could not be sent for signature: {exc}") from exc
+    try:
+        _rpc("fn_esign_record", _params(ctx, project_id, p_contract_id=str(contract_id), p_signer_id=str(body.signer_id),
+                                        p_provider=provider.name, p_envelope_id=envelope_id, p_document_name=file_name))
+        get_service_client().table("docusign_envelopes").update(
+            {"reminder_days": timing["reminder_days"], "expire_days": timing["expire_days"]}).eq("envelope_id", envelope_id).execute()
+    except Exception:
+        try:
+            provider.void(envelope_id, "Could not be recorded")
+        except Exception:
+            log.exception("Could not void envelope %s after a failed record", envelope_id)
+        raise
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/signature/cancel")
+def cancel_signature(project_id: UUID, contract_id: UUID, body: CancelIn, ctx: Context = Depends(require_member)):
+    """Voids the envelope; the contract is a draft that can change again."""
+    gone = _rpc("fn_esign_cancel", _params(ctx, project_id, p_contract_id=str(contract_id), p_reason=body.reason))
+    try:
+        esign.get_provider(gone["provider"]).void(gone["envelope_id"], body.reason.strip())
+    except Exception:  # recorded as voided here; the provider's envelope expires on its own
+        log.exception("Could not void envelope %s", gone["envelope_id"])
+    return _detail(ctx, project_id, contract_id)
+
+
+def _active(ctx: Context, project_id: UUID, contract_id: UUID) -> dict:
+    contract = _detail(ctx, project_id, contract_id)
+    signature = contract.get("signature")
+    if not signature or signature["status"] not in esign.ACTIVE:
+        raise HTTPException(409, "The contract is not out for signature")
+    row = (get_service_client().table("docusign_envelopes").select("envelope_id,provider")
+           .eq("id", signature["id"]).execute().data[0])
+    return {**row, "contract": contract}
+
+
+@router.post("/{contract_id}/signature/refresh")
+def refresh_signature(project_id: UUID, contract_id: UUID, ctx: Context = Depends(require_member)):
+    """Asks the provider where the signing is now."""
+    found = _active(ctx, project_id, contract_id)
+    try:
+        esign.sync(found["envelope_id"], found["provider"], ctx.organization_id, str(contract_id))
+    except Exception as exc:
+        log.exception("Could not follow envelope %s", found["envelope_id"])
+        raise HTTPException(502, "Could not reach the signing service. Try again.") from exc
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/signature/simulate")
+def simulate_signature(project_id: UUID, contract_id: UUID, body: SimulateIn, ctx: Context = Depends(require_member)):
+    """Test stand-in only: plays the vendor or the company signer."""
+    found = _active(ctx, project_id, contract_id)
+    if found["provider"] != "console" or not found["contract"]["can_edit"]:
+        raise HTTPException(403, "Only test envelopes can be signed this way")
+    try:
+        esign.get_provider("console").simulate(found["envelope_id"], body.event)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    esign.sync(found["envelope_id"], "console", ctx.organization_id, str(contract_id))
+    return _detail(ctx, project_id, contract_id)
+
+
+# ---------------------------------------------------------------------------
+# Task 8.12: change orders on signed contracts, decided through the Change order approval.
+# ---------------------------------------------------------------------------
+class ChangeLineIn(BaseModel):
+    line_id: UUID
+    amount: Decimal = Field(ge=-10**13, le=10**13, max_digits=15, decimal_places=2)  # + adds, - takes away
+
+
+class ChangeOrderIn(BaseModel):
+    title: str = Field(max_length=200)
+    description: str = Field(default="", max_length=10000)
+    schedule_days: int = Field(default=0, ge=-3650, le=3650)
+    lines: list[ChangeLineIn] = Field(default_factory=list, max_length=200)
+
+
+@router.post("/{contract_id}/change-orders", status_code=201)
+def request_change_order(project_id: UUID, contract_id: UUID, body: ChangeOrderIn, ctx: Context = Depends(require_member)):
+    """Starts the Change order approval; nothing changes on the contract until it is approved."""
+    run = _rpc("fn_request_change_order", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                                  p_data=body.model_dump(mode="json")))
+    return {"run_id": run}

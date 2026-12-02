@@ -92,6 +92,11 @@ def test_console_provider_saves_a_readable_file(tmp_path):
                                                 html="<p>Body</p>", from_name="Org via App", reference="t1"))
     files = list(tmp_path.glob("*.eml"))
     assert len(files) == 1 and "Hello there" in files[0].read_text(encoding="utf-8")
+    # A plain copy too, so long links can be copied whole.
+    link = "http://localhost:5173/?bid#" + "x" * 60
+    ConsoleProvider(tmp_path).send(EmailMessage(to="b@example.com", subject="Link", text=f"Open {link}",
+                                                html="<p>Open</p>", from_name="Org", reference="t2"))
+    assert any(link in f.read_text(encoding="utf-8") for f in tmp_path.glob("*.txt"))
 
 
 def test_an_invitation_queues_an_email(service, org):
