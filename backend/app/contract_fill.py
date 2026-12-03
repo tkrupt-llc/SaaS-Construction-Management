@@ -31,6 +31,8 @@ FIELDS = {
     "scope": "Scope of work",
     "retention_rate": "Retention, such as 10%",
     "payment_terms_days": "Payment terms in days",
+    "warranty_months": "Warranty in months",
+    "delay_penalty": "Delay penalty per day, with currency (blank when there is none)",
     "start_date": "Start date",
     "end_date": "End date",
     "today": "Today's date",
@@ -60,6 +62,9 @@ def values_for(contract: dict, extra: dict) -> dict[str, str]:
         "scope": contract.get("scope") or "",
         "retention_rate": "" if rate is None else f"{Decimal(str(rate)).normalize():f}%",
         "payment_terms_days": "" if contract.get("payment_terms_days") is None else str(contract["payment_terms_days"]),
+        "warranty_months": "" if contract.get("warranty_months") is None else str(contract["warranty_months"]),
+        "delay_penalty": money(contract["delay_penalty_per_day"], contract["currency"])
+                         if contract.get("delay_penalty_per_day") else "",
         "start_date": day(contract.get("start_date")),
         "end_date": day(contract.get("end_date")),
         "vendor_name": contract["vendor_name"],

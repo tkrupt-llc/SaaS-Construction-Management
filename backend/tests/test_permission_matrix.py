@@ -179,6 +179,7 @@ FUNCTION_CALLS = {
                                           "p_actor": c["actor"]},
     "fn_save_contract_defaults": lambda c: {"p_organization_id": c["org"], "p_retention_rate": 10,
                                             "p_payment_terms_days": 30, "p_reminder_days": 3, "p_expire_days": 120,
+                                            "p_warranty_months": 12, "p_delay_penalty_per_day": 0,
                                             "p_actor": c["actor"]},
     "fn_delete_cost_type": lambda c: {"p_organization_id": c["org"], "p_cost_type_id": str(uuid.uuid4()),
                                       "p_actor": c["actor"]},

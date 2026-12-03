@@ -332,6 +332,7 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/organizations/contract-defaults"),
         ("GET", "/contract-templates"),
         ("GET", "/contract-signers"),
+        ("GET", "/projects/{project_id}/budget/by-package"),
         ("GET", "/projects/{project_id}/documents"),
         ("POST", "/projects/{project_id}/documents/folders"),
         ("PATCH", "/projects/{project_id}/documents/folders/{folder_id}"),

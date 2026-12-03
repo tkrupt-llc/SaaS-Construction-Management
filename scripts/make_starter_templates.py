@@ -84,10 +84,14 @@ def subcontract() -> None:
         ("9. Compliance and safety", "Subcontractor holds the licenses the work requires and follows applicable "
                                      "laws, codes and site safety rules."),
         ("10. Warranty", "Subcontractor warrants that the work is free of defects in materials and workmanship "
-                         "and will correct defects reported to it."),
-        ("11. Termination", "Either party may end this Subcontract as provided by law or by the terms the parties "
+                         "for {{warranty_months}} months after completion, and will correct defects reported to it "
+                         "in that time."),
+        ("11. Delay", "If the work is not complete by the end date, as extended by approved change orders, "
+                      "Subcontractor pays Contractor {{delay_penalty}} for each day of delay as liquidated damages. "
+                      "[Your lawyer confirms the amount and any cap.]"),
+        ("12. Termination", "Either party may end this Subcontract as provided by law or by the terms the parties "
                             "add here. [Your lawyer adds the termination terms.]"),
-        ("12. Entire agreement", "This Subcontract, with any documents listed in it, is the whole agreement between "
+        ("13. Entire agreement", "This Subcontract, with any documents listed in it, is the whole agreement between "
                                  "the parties for this work. It binds both parties once both have signed it."),
     ]:
         doc.add_heading(heading, 2)

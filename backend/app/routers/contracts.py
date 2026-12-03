@@ -48,6 +48,8 @@ class ContractEdit(BaseModel):
     end_date: date | None = None
     retention_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    warranty_months: int | None = Field(default=None, ge=0, le=120)
+    delay_penalty_per_day: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     lines: list[LineIn] | None = Field(default=None, max_length=200)
 
 
@@ -62,8 +64,11 @@ class VoidIn(BaseModel):
 class DefaultsIn(BaseModel):
     retention_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
     payment_terms_days: int = Field(ge=0, le=365)
-    reminder_days: int = Field(default=3, ge=0, le=30)   # 0 = no e-signature reminders
-    expire_days: int = Field(default=120, ge=1, le=365)
+    # Left out: kept as they are.
+    reminder_days: int | None = Field(default=None, ge=0, le=30)   # 0 = no e-signature reminders
+    expire_days: int | None = Field(default=None, ge=1, le=365)
+    warranty_months: int | None = Field(default=None, ge=0, le=120)
+    delay_penalty_per_day: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)  # 0 = none
 
 
 def _params(ctx: Context, project_id: UUID, **extra) -> dict:
@@ -150,12 +155,14 @@ def delete_file(project_id: UUID, contract_id: UUID, file_id: UUID, ctx: Context
 
 def _defaults(ctx: Context) -> dict:
     row = (get_service_client().table("organization_settings")
-           .select("default_retention_rate,payment_terms_days,esign_reminder_days,esign_expire_days")
+           .select("default_retention_rate,payment_terms_days,esign_reminder_days,esign_expire_days,"
+                   "default_warranty_months,default_delay_penalty_per_day")
            .eq("organization_id", ctx.organization_id).execute().data)
     row = row[0] if row else {"default_retention_rate": 0, "payment_terms_days": 30, "esign_reminder_days": 3,
-                              "esign_expire_days": 120}
+                              "esign_expire_days": 120, "default_warranty_months": 12, "default_delay_penalty_per_day": 0}
     return {"retention_rate": row["default_retention_rate"], "payment_terms_days": row["payment_terms_days"],
-            "reminder_days": row["esign_reminder_days"], "expire_days": row["esign_expire_days"]}
+            "reminder_days": row["esign_reminder_days"], "expire_days": row["esign_expire_days"],
+            "warranty_months": row["default_warranty_months"], "delay_penalty_per_day": row["default_delay_penalty_per_day"]}
 
 
 @defaults_router.get("")
@@ -166,9 +173,14 @@ def get_defaults(ctx: Context = Depends(require_member)):
 
 @defaults_router.put("")
 def save_defaults(body: DefaultsIn, ctx: Context = Depends(require_permission("organization.manage"))):
+    now = _defaults(ctx)
+    keep = lambda value, key: now[key] if value is None else value  # noqa: E731
     _rpc("fn_save_contract_defaults", {"p_organization_id": ctx.organization_id, "p_retention_rate": str(body.retention_rate),
                                        "p_payment_terms_days": body.payment_terms_days,
-                                       "p_reminder_days": body.reminder_days, "p_expire_days": body.expire_days,
+                                       "p_reminder_days": keep(body.reminder_days, "reminder_days"),
+                                       "p_expire_days": keep(body.expire_days, "expire_days"),
+                                       "p_warranty_months": keep(body.warranty_months, "warranty_months"),
+                                       "p_delay_penalty_per_day": str(keep(body.delay_penalty_per_day, "delay_penalty_per_day")),
                                        "p_actor": ctx.user_id})
     return _defaults(ctx)
 

@@ -180,7 +180,10 @@ function HolidaysCard({ organization, token, canEdit }: { organization: Organiza
   );
 }
 
-type ContractDefaults = { retention_rate: number; payment_terms_days: number; reminder_days: number; expire_days: number };
+type ContractDefaults = {
+  retention_rate: number; payment_terms_days: number; reminder_days: number; expire_days: number;
+  warranty_months: number; delay_penalty_per_day: number;
+};
 
 /** Task 8.10 (small): what new contracts start with; each contract can change them while it's a draft. */
 function ContractDefaultsCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
@@ -190,16 +193,21 @@ function ContractDefaultsCard({ organization, token, canEdit }: { organization: 
     queryKey,
     queryFn: async () => (await api.get<ContractDefaults>("/organizations/contract-defaults", { headers: authHeaders(token) })).data,
   });
-  type Form = { retention_rate: string; payment_terms_days: string; reminder_days: string; expire_days: string };
+  type Form = {
+    retention_rate: string; payment_terms_days: string; reminder_days: string; expire_days: string;
+    warranty_months: string; delay_penalty_per_day: string;
+  };
   const [form, setForm] = useState<Form | null>(null);
   const current: Form | null = form ?? (query.data ? {
     retention_rate: String(query.data.retention_rate), payment_terms_days: String(query.data.payment_terms_days),
     reminder_days: String(query.data.reminder_days), expire_days: String(query.data.expire_days),
+    warranty_months: String(query.data.warranty_months), delay_penalty_per_day: String(query.data.delay_penalty_per_day),
   } : null);
   const save = useMutation({
     mutationFn: async () => (await api.put<ContractDefaults>("/organizations/contract-defaults", {
       retention_rate: Number(current?.retention_rate), payment_terms_days: Number(current?.payment_terms_days),
       reminder_days: Number(current?.reminder_days), expire_days: Number(current?.expire_days),
+      warranty_months: Number(current?.warranty_months), delay_penalty_per_day: Number(current?.delay_penalty_per_day),
     }, { headers: authHeaders(token) })).data,
     onSuccess: (data) => { queryClient.setQueryData(queryKey, data); setForm(null); },
   });
@@ -231,6 +239,12 @@ function ContractDefaultsCard({ organization, token, canEdit }: { organization: 
             <Field label="Payment terms (days)" type="number" min={0} max={365} step={1} required value={current.payment_terms_days}
               onChange={(e) => setForm({ ...current, payment_terms_days: e.target.value })}
               hint="Days to pay an approved invoice." />
+            <Field label="Warranty (months)" type="number" min={0} max={120} step={1} required value={current.warranty_months}
+              onChange={(e) => setForm({ ...current, warranty_months: e.target.value })}
+              hint="How long the vendor fixes defects after completion. Often 12." />
+            <Field label={`Delay penalty per day (${organization.currency})`} type="number" min={0} step="0.01" required
+              value={current.delay_penalty_per_day} onChange={(e) => setForm({ ...current, delay_penalty_per_day: e.target.value })}
+              hint="Liquidated damages for each day the work is late. 0 = none." />
             <Field label="E-signature reminders (every N days)" type="number" min={0} max={30} step={1} required value={current.reminder_days}
               onChange={(e) => setForm({ ...current, reminder_days: e.target.value })}
               hint="Whoever hasn't signed yet is reminded this often. 0 = no reminders." />

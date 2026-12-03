@@ -221,6 +221,8 @@ function DetailsView({ c }: { c: ContractDetail }) {
         <Detail label="Amount" value={formatMoney(c.amount, c.currency)} />
         <Detail label="Retention" value={c.retention_rate === null ? null : `${c.retention_rate}%`} />
         <Detail label="Payment terms" value={c.payment_terms_days === null ? null : `${c.payment_terms_days} days`} />
+        <Detail label="Warranty" value={c.warranty_months === null ? null : `${c.warranty_months} months`} />
+        <Detail label="Delay penalty" value={c.delay_penalty_per_day ? `${formatMoney(c.delay_penalty_per_day, c.currency)} per day` : "None"} />
         <Detail label="Start" value={c.start_date && day(c.start_date)} />
         <Detail label="End" value={c.end_date && day(c.end_date)} />
         <Detail label="Scope" value={c.scope && <span className="pre-line">{c.scope}</span>} />
@@ -235,6 +237,7 @@ function DetailsForm({ c, path, token, onSaved, onDirty }: {
   const [f, setF] = useState({
     contract_type: c.contract_type, title: c.title ?? "", scope: c.scope ?? "", start_date: c.start_date ?? "",
     end_date: c.end_date ?? "", retention_rate: String(c.retention_rate ?? ""), payment_terms_days: String(c.payment_terms_days ?? ""),
+    warranty_months: String(c.warranty_months ?? ""), delay_penalty_per_day: String(c.delay_penalty_per_day ?? ""),
   });
   const set = (key: keyof typeof f) => (e: { target: { value: string } }) => { onDirty(); setF({ ...f, [key]: e.target.value }); };
   const save = useMutation({
@@ -242,6 +245,8 @@ function DetailsForm({ c, path, token, onSaved, onDirty }: {
       ...f, start_date: f.start_date || null, end_date: f.end_date || null,
       retention_rate: f.retention_rate === "" ? null : Number(f.retention_rate),
       payment_terms_days: f.payment_terms_days === "" ? null : Number(f.payment_terms_days),
+      warranty_months: f.warranty_months === "" ? null : Number(f.warranty_months),
+      delay_penalty_per_day: f.delay_penalty_per_day === "" ? null : Number(f.delay_penalty_per_day),
     }, { headers: authHeaders(token) })).data,
     onSuccess: onSaved,
   });
@@ -261,6 +266,9 @@ function DetailsForm({ c, path, token, onSaved, onDirty }: {
           <Field label="Title" value={f.title} onChange={set("title")} maxLength={200} required />
           <Field label="Retention (%)" type="number" min={0} max={100} step="0.01" value={f.retention_rate} onChange={set("retention_rate")} required />
           <Field label="Payment terms (days)" type="number" min={0} max={365} step={1} value={f.payment_terms_days} onChange={set("payment_terms_days")} required />
+          <Field label="Warranty (months)" type="number" min={0} max={120} step={1} value={f.warranty_months} onChange={set("warranty_months")} required />
+          <Field label={`Delay penalty per day (${c.currency})`} type="number" min={0} step="0.01" value={f.delay_penalty_per_day}
+            onChange={set("delay_penalty_per_day")} required />
           <Field label="Start" type="date" value={f.start_date} onChange={set("start_date")} />
           <Field label="End" type="date" value={f.end_date} onChange={set("end_date")} />
         </div>

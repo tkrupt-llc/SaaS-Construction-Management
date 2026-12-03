@@ -619,6 +619,7 @@ export type ContractFile = { id: string; file_name: string; file_size: number; c
 
 export type ContractDetail = ContractRow & {
   scope: string | null; retention_rate: number | null; payment_terms_days: number | null;
+  warranty_months: number | null; delay_penalty_per_day: number | null;
   start_date: string | null; end_date: string | null; void_reason: string | null; award_id: string;
   package_name: string | null; pricing: "lines" | "total" | null; can_edit: boolean;
   lines: ContractLine[]; files: ContractFile[]; package_files: ContractFile[]; signature: ContractSignature | null;

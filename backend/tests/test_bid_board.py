@@ -58,4 +58,4 @@ def test_a_vendors_bids(service, org, pm, lines, sent):
     assert history(pm.client, v["id"]).json()[0]["won"] is False
     outsider = add_member(service, org.org_id, "project_manager")
     assert history(outsider.client, w["id"]).json() == []                  # only projects you see
-    assert history(pm.client, "00000000-0000-0000-0000-000000000000").json() == []
+    assert history(pm.client, "00000000-0000-0000-0000-000000000000").status_code == 404   # not this company's vendor

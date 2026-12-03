@@ -86,6 +86,13 @@ def budget_ledger(project_id: UUID, ctx: Context = Depends(require_member)):
     return _rpc("fn_budget_ledger", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id)})
 
 
+@router.get("/projects/{project_id}/budget/by-package")
+def budget_by_package(project_id: UUID, ctx: Context = Depends(require_member)):
+    """Each bid package's budget, award, contract, committed and remaining, and the lines in no package."""
+    return _rpc("fn_budget_by_package", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id),
+                                         "p_actor": ctx.user_id})
+
+
 def _snapshots(ctx: Context, project_id: UUID, snapshot_id: UUID | None = None) -> list:
     return _rpc("fn_budget_snapshots", {"p_organization_id": ctx.organization_id, "p_project_id": str(project_id),
                                         "p_snapshot_id": str(snapshot_id) if snapshot_id else None})

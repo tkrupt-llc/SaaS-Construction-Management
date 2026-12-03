@@ -7,6 +7,7 @@ import { Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, St
 import { SidePanel } from "../components/SidePanel";
 import { ProjectBudgetChanges } from "./ProjectBudgetChanges";
 import { ProjectBudgetLedger } from "./ProjectBudgetLedger";
+import { ProjectBudgetPackages } from "./ProjectBudgetPackages";
 import { ProjectBudgetSnapshots } from "./ProjectBudgetSnapshots";
 
 type Panel = { kind: "add" } | { kind: "line"; id: string } | null;
@@ -89,6 +90,10 @@ export function ProjectBudgetTab({ project, organization, token }: {
           ? <EmptyState title="No lines yet" description="Add lines from your cost codes. Phase, work breakdown and cost type are optional." />
           : <BudgetTable lines={lines} totals={totals} money={money} open={(id) => setPanel({ kind: "line", id })} />}
       </Card>
+      {budget.status === "approved" && (
+        <ProjectBudgetPackages project={project} organizationId={organization.id} token={token} money={money}
+          version={lines.map((l) => `${l.id}:${l.revised_amount}:${l.committed_cost}`).join()} />
+      )}
       {budget.status === "approved" && (
         <ProjectBudgetChanges project={project} organizationId={organization.id} token={token} lines={lines} canEdit={canEdit}
           money={money} onChanged={refresh} />

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type ContractType, type Organization } from "../lib/api";
 import { formatDate } from "../lib/format";
 import { Card, EmptyState, Field, Notice, PageHeader, SelectField, Spinner } from "../components/ui";
+import { SidePanel } from "../components/SidePanel";
 import { CONTRACT_TYPE } from "./ProjectContractsTab";
 
 export type ContractTemplate = { id: string; contract_type: ContractType; name: string; file_name: string; file_size: number; created_at: string };
@@ -48,6 +49,7 @@ function ContractTemplates({ organization, token }: { organization: Organization
   const [kind, setKind] = useState<ContractType>("subcontract");
   const [file, setFile] = useState<File | null>(null);
   const [inputKey, setInputKey] = useState(0);
+  const [help, setHelp] = useState(false);
   const add = useMutation({
     mutationFn: async () => {
       const form = new FormData();
@@ -103,11 +105,15 @@ function ContractTemplates({ organization, token }: { organization: Organization
         {error && <div className="padded"><Notice>{getApiError(error)}</Notice></div>}
       </Card>
       <Starters organization={organization} token={token} have={rows} />
-      <Placeholders token={token} />
+      <Placeholders token={token} open={help} onOpenChange={setHelp} />
       <form onSubmit={submit}>
         <Card title="Add a template" footer={(
           <>
-            <div className="card-footer-status">{add.isError && <span className="text-danger">{getApiError(add.error)}</span>}</div>
+            <div className="card-footer-status">
+              {add.isError
+                ? <span className="text-danger">{getApiError(add.error)}</span>
+                : <button type="button" className="row-link" onClick={() => setHelp(true)}>How to fill in your own Word template</button>}
+            </div>
             <button type="submit" className="btn btn-primary" disabled={!file || !name.trim() || add.isPending}>
               {add.isPending ? <><Spinner />Uploading…</> : "Add template"}
             </button>
@@ -130,23 +136,25 @@ function ContractTemplates({ organization, token }: { organization: Organization
 }
 
 /** What a Word template can contain; each is filled in from the contract. */
-function Placeholders({ token }: { token: string }) {
+function Placeholders({ token, open, onOpenChange }: { token: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const query = useQuery({
     queryKey: ["contract-placeholders"],
     queryFn: async () => (await api.get<{ name: string; description: string }[]>("/contract-templates/placeholders",
       { headers: authHeaders(token) })).data,
     staleTime: Infinity,
+    enabled: open,
   });
   return (
-    <Card title="Filling in Word templates"
-      description="Type these in your Word document, with the double braces. On a contract, Download filled in puts the contract's details in their place. PDF templates download as they are.">
+    <SidePanel open={open} onOpenChange={onOpenChange} title="Filling in Word templates"
+      description="Type these in your Word document, with the double braces. On a contract, Download filled in puts the contract's details in their place. The starter templates already have them. PDF templates download as they are.">
+      {query.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
       {query.isError && <Notice>{getApiError(query.error)}</Notice>}
       {query.data && (
         <dl className="details">
           {query.data.map((p) => <div key={p.name} className="details-row"><dt className="mono">{`{{${p.name}}}`}</dt><dd>{p.description}</dd></div>)}
         </dl>
       )}
-    </Card>
+    </SidePanel>
   );
 }
 

@@ -28,6 +28,7 @@ def template() -> bytes:
     table.rows[0].cells[0].text = "Contract sum"
     table.rows[0].cells[1].text = "{{amount}}"
     doc.add_paragraph("Starts {{start_date}}. Vendor contact: {{vendor_contact}}")
+    doc.add_paragraph("Warranty {{warranty_months}} months. Delay: {{delay_penalty}} a day.")
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -56,6 +57,7 @@ def test_a_word_template_filled_in(service, org, pm, lines, sent):
     assert doc.paragraphs[1].runs[0].bold                                          # the first run's formatting stays
     assert "Scope: Wire floors 1-4\nInclude lighting" in text
     assert "Starts Dec 1, 2026. Vendor contact: Ann" in text
+    assert "Warranty 12 months. Delay:  a day." in text                            # no penalty by default
     assert "{{lines}}" not in text
     header = doc.sections[0].header.paragraphs[0].text
     assert header.startswith("Project: ") and len(header) > len("Project: ") and "{{" not in header

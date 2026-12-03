@@ -37,3 +37,7 @@ A second approval, a generated contract PDF and templates, amendments (8.12), pa
 - Until DocuSign keys exist, `ESIGN_PROVIDER=console` is a stand-in with test buttons ("vendor signs", "your signer signs", "vendor declines"). Uploading a signed copy and "Mark as signed" stays as the fallback.
 - Out: DocuSign Connect webhooks, per-company DocuSign accounts (post-launch per the plan), signing inside the app (embedded), reminders, more than two signers.
 - Reminders (added 2026-12-01): Contract defaults set "remind every N days" (3; 0 = none) and "expires after N days" (120). Each envelope carries them as DocuSign's own reminder and expiry settings, and the signing card shows them.
+
+## Warranty and delay penalty (plan 8.10, added 2026-12-02)
+- Contract defaults add warranty (months, 12) and delay penalty per day (liquidated damages, 0 = none). A new contract takes them, a draft may change them, a signed one keeps its own. Templates fill `{{warranty_months}}` and `{{delay_penalty}}`; the starter subcontract has a Warranty and a Delay clause. Saving defaults without a field keeps its current value.
+- Left out of plan 8.10–8.12 on purpose (agreed 2026-12-02): clause library (the company's own template covers it), contract versions (change orders instead), a vendor review step (DocuSign lets the vendor decline). A legal review step waits for a pilot. Milestones on contract lines and a vendor view of the revised contract come with Phase 9.

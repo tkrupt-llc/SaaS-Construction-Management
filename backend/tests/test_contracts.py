@@ -146,10 +146,17 @@ def test_who_works_on_contracts_and_the_company_defaults(service, org, pm, lines
     saved = api.put("/organizations/contract-defaults", headers=headers(org.client),
                     json={"retention_rate": 5, "payment_terms_days": 45})
     assert saved.status_code == 200 and saved.json() == {"retention_rate": 5, "payment_terms_days": 45,
-                                                         "reminder_days": 3, "expire_days": 120}
+                                                         "reminder_days": 3, "expire_days": 120,
+                                                         "warranty_months": 12, "delay_penalty_per_day": 0}
+    terms = api.put("/organizations/contract-defaults", headers=headers(org.client),
+                    json={"retention_rate": 5, "payment_terms_days": 45, "warranty_months": 24, "delay_penalty_per_day": 150})
+    assert (terms.json()["warranty_months"], terms.json()["delay_penalty_per_day"]) == (24, 150)
+    assert api.put("/organizations/contract-defaults", headers=headers(org.client),
+                   json={"retention_rate": 5, "payment_terms_days": 45, "warranty_months": 121}).status_code == 422
     timing = api.put("/organizations/contract-defaults", headers=headers(org.client),
                      json={"retention_rate": 5, "payment_terms_days": 45, "reminder_days": 0, "expire_days": 30})
     assert (timing.json()["reminder_days"], timing.json()["expire_days"]) == (0, 30)
+    assert (timing.json()["warranty_months"], timing.json()["delay_penalty_per_day"]) == (24, 150)   # left out: kept
     assert api.put("/organizations/contract-defaults", headers=headers(org.client),
                    json={"retention_rate": 5, "payment_terms_days": 45, "expire_days": 0}).status_code == 422
     assert api.put("/organizations/contract-defaults", headers=headers(org.client),
@@ -157,6 +164,10 @@ def test_who_works_on_contracts_and_the_company_defaults(service, org, pm, lines
     assert api.get("/organizations/contract-defaults", headers=headers(pm.client)).json()["retention_rate"] == 5
     c = create(org, pm.client, pid).json()
     assert (c["retention_rate"], c["payment_terms_days"]) == (5, 45)
+    assert (c["warranty_months"], c["delay_penalty_per_day"]) == (24, 150)                # the company defaults
+    assert edit(org, pm.client, c["id"], warranty_months=18, delay_penalty_per_day=0).status_code == 200
+    assert (detail(org, pm.client, c["id"])["warranty_months"], detail(org, pm.client, c["id"])["delay_penalty_per_day"]) == (18, 0)
+    assert edit(org, pm.client, c["id"], warranty_months=None).status_code == 422
     seen = detail(org, engineer.client, c["id"])                                 # the team reads
     assert seen["can_edit"] is False
     assert edit(org, engineer.client, c["id"], retention_rate=1).status_code == 403

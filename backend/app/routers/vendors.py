@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
 from ..context import Context
@@ -51,4 +51,7 @@ def update_vendor(vendor_id: UUID, body: VendorIn, ctx: Context = Depends(requir
 @router.get("/{vendor_id}/bids")
 def vendor_bids(vendor_id: UUID, ctx: Context = Depends(require_member)):
     """The packages this vendor was invited to, on projects you can see."""
+    if not (get_service_client().table("vendors").select("id").eq("id", str(vendor_id))
+            .eq("organization_id", ctx.organization_id).is_("deleted_at", "null").execute().data):
+        raise HTTPException(404, "Vendor not found")
     return _rpc("fn_vendor_bids", {"p_organization_id": ctx.organization_id, "p_vendor_id": str(vendor_id), "p_actor": ctx.user_id})
