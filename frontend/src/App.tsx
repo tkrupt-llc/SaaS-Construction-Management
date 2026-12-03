@@ -6,16 +6,22 @@ import { supabase, supabaseConfigured } from "./lib/supabase";
 import { AuthScreen } from "./pages/AuthScreen";
 import { AcceptInvitationScreen, LoadingScreen, SetupRequiredScreen } from "./pages/StatusScreens";
 import { VendorBidPage } from "./pages/VendorBidPage";
+import { VendorContractPage } from "./pages/VendorContractPage";
 import { Workspace } from "./pages/Workspace";
 
-// A vendor's bid link, /?bid#token. Read once: the page needs no account.
-const isBidLink = new URLSearchParams(location.search).has("bid");
+// A vendor's bid link, /?bid#token, or contract link, /?contract#token. Read once: the pages need no account.
+const linkParams = new URLSearchParams(location.search);
+const isBidLink = linkParams.has("bid");
+const isContractLink = linkParams.has("contract");
 const bidToken = isBidLink ? location.hash.slice(1) : "";
+const contractToken = isContractLink ? location.hash.slice(1) : "";
 // Pasting another link into the same tab changes only the part after #, which does not reload by itself.
-if (isBidLink) window.addEventListener("hashchange", () => location.reload());
+if (isBidLink || isContractLink) window.addEventListener("hashchange", () => location.reload());
 
 function App() {
-  return bidToken ? <VendorBidPage token={bidToken} /> : <SignedInApp />;
+  if (bidToken) return <VendorBidPage token={bidToken} />;
+  if (contractToken) return <VendorContractPage token={contractToken} />;
+  return <SignedInApp />;
 }
 
 function SignedInApp() {

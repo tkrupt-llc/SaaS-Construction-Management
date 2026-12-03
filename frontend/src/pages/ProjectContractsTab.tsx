@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, authHeaders, getApiError, type ContractDetail, type ContractRow, type ContractSigner, type ContractStatus,
-  type ContractType, type Organization, type ProjectDetail,
+  type ContractType, type Organization, type ProjectBids, type ProjectDetail,
 } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
 import { Card, Detail, EmptyState, Field, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
@@ -32,6 +32,10 @@ export function ProjectContractsTab({ project, organization, token, initialContr
   project: ProjectDetail; organization: Organization; token: string; initialContractId?: string;
 }) {
   const query = useContracts(token, organization.id, project.id);
+  const bids = useQuery({
+    queryKey: ["project-bids", organization.id, project.id],
+    queryFn: async () => (await api.get<ProjectBids>(`/projects/${project.id}/bids`, { headers: authHeaders(token) })).data,
+  });
   const [openId, setOpenId] = useState<string | null>(initialContractId ?? null);
   const money = (amount: number) => formatMoney(amount, organization.currency);
 
@@ -43,8 +47,34 @@ export function ProjectContractsTab({ project, organization, token, initialContr
   if (query.isError || !query.data) return <Notice>{getApiError(query.error)}</Notice>;
   const rows = query.data;
   const signed = rows.filter((c) => c.status === "executed").reduce((sum, c) => sum + c.amount, 0);
+  // Awarded packages with no live contract yet: the step people miss after an award.
+  const awaiting = (bids.data?.packages ?? []).filter((p) => p.status === "awarded"
+    && !rows.some((c) => c.package_id === p.id && c.status !== "terminated"));
 
   return (
+    <div className="stack-lg">
+    {awaiting.length > 0 && (
+      <Card flush title="Awaiting contract" description="These packages are awarded but have no contract yet.">
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Package</th><th>Vendor</th><th className="num">Award</th><th /></tr></thead>
+            <tbody>
+              {awaiting.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td>{p.award?.vendor_name}</td>
+                  <td className="num">{p.award && money(p.award.amount)}</td>
+                  <td className="num">
+                    <PackageContract packageId={p.id} projectId={project.id} organization={organization} token={token}
+                      canEdit={bids.data?.can_edit ?? false} onOpenContract={setOpenId} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    )}
     <Card flush title="Contracts" description={`Subcontracts and purchase orders made from awarded bids. Signed: ${money(signed)}.`}>
       {rows.length === 0
         ? <EmptyState title="No contracts yet" description="Award a bid package, then create its contract from the package." />
@@ -74,6 +104,7 @@ export function ProjectContractsTab({ project, organization, token, initialContr
           </div>
         )}
     </Card>
+    </div>
   );
 }
 
@@ -195,6 +226,7 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
       </div>
       {/* Out for signature: on every tab, since the whole contract is locked. Finished: only with the files. */}
       {c.signature && (out || tab === "files") && <SignatureCard c={c} path={path} token={token} onSaved={saved} />}
+      {tab === "details" && c.status === "executed" && <VendorLinkCard c={c} path={path} token={token} onSaved={saved} />}
       {tab === "details" && (editable
         ? <DetailsForm c={c} path={path} token={token} onSaved={(x) => { setDirty(false); saved(x); }} onDirty={() => setDirty(true)} />
         : <DetailsView c={c} />)}
@@ -775,5 +807,30 @@ function ChangeOrderPanel({ c, money, path, token, onClose, onSaved }: {
         </div>
       </form>
     </SidePanel>
+  );
+}
+
+/** The vendor's personal link to the signed contract: who has it, and a new one if needed. */
+function VendorLinkCard({ c, path, token, onSaved }: {
+  c: ContractDetail; path: string; token: string; onSaved: (c: ContractDetail) => void;
+}) {
+  const send = useMutation({
+    mutationFn: async () => (await api.post<ContractDetail>(`${path}/vendor-link`, null, { headers: authHeaders(token) })).data,
+    onSuccess: onSaved,
+  });
+  const link = c.vendor_link;
+  return (
+    <Card title="Vendor link" description="The vendor sees the signed contract, its files and approved changes through a personal link, without an account."
+      actions={c.can_edit && (
+        <button type="button" className="btn btn-secondary btn-sm" disabled={send.isPending}
+          onClick={() => { if (!link || window.confirm("Send a new link? The old one stops working.")) send.mutate(); }}>
+          {send.isPending ? <><Spinner />Sending…</> : link ? "Send new link" : "Send link"}
+        </button>
+      )}>
+      {link
+        ? <p className="field-hint">Sent to {link.contact_name} ({link.email}) on {formatDate(link.sent_at)}. {link.opened_at ? `Opened ${formatDate(link.opened_at)}.` : "Not opened yet."}</p>
+        : <p className="field-hint">No link has been sent yet.</p>}
+      {send.isError && <Notice>{getApiError(send.error)}</Notice>}
+    </Card>
   );
 }

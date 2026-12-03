@@ -515,12 +515,22 @@ export type BidPackage = {
   award: BidAward | null;
   budget: number;
   lines: { id: string; label: string; budget: number }[];
-  files: { id: string; file_name: string; file_size: number }[];
+  /** addendum_number is set on files issued with an addendum. */
+  files: { id: string; file_name: string; file_size: number; addendum_number: string | null }[];
+  addenda: BidAddendum[];
+  questions: BidQuestion[];
   invitations: {
     id: string; vendor_id: string; vendor_name: string; contact_name: string; email: string;
-    status: string; sent_at: string | null; opened_at: string | null;
+    status: string; sent_at: string | null; opened_at: string | null; reminder_sent_at: string | null;
     submitted_at: string | null; versions: number;
   }[];
+};
+
+export type BidAddendum = { id: string; number: string; title: string; description: string | null; issued_at: string };
+/** vendor_name and answered_by are shown to the team only; vendors see answered questions without names. */
+export type BidQuestion = {
+  id: string; question: string; asked_at: string; answer: string | null; answered_at: string | null;
+  vendor_name?: string; answered_by?: string | null; mine?: boolean;
 };
 
 /** A bid's content. prices: by budget line id; a line left out was not priced. */
@@ -624,6 +634,8 @@ export type ContractDetail = ContractRow & {
   package_name: string | null; pricing: "lines" | "total" | null; can_edit: boolean;
   lines: ContractLine[]; files: ContractFile[]; package_files: ContractFile[]; signature: ContractSignature | null;
   original_amount: number; change_orders: ChangeOrder[];
+  /** The vendor's live link to the signed contract, if one was sent. */
+  vendor_link: { sent_at: string; opened_at: string | null; contact_name: string; email: string } | null;
 };
 
 export type SignatureStatus = "sent" | "delivered" | "signed" | "completed" | "declined" | "voided";

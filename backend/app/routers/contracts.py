@@ -20,10 +20,12 @@ from .. import esign
 from ..context import Context
 from ..db import get_service_client
 from ..permissions import require_member, require_permission, require_visible_project
-from .bids import MAX_BYTES, _bucket, _checked, _remove, _rpc, _signed
+from .bids import MAX_BYTES, LinkIn, _bucket, _checked, _hash, _remove, _rpc, _signed
 
 router = APIRouter(prefix="/projects/{project_id}/contracts", tags=["contracts"])
 defaults_router = APIRouter(prefix="/organizations/contract-defaults", tags=["contracts"])
+# Phase 9, task 1: the vendor's side of a signed contract. No login, only the emailed link.
+vendor_router = APIRouter(prefix="/vendor-contracts", tags=["vendor contracts"])
 log = logging.getLogger(__name__)
 BUCKET = "contract-files"
 
@@ -113,6 +115,30 @@ def sign_contract(project_id: UUID, contract_id: UUID, body: SignIn, ctx: Contex
 def void_contract(project_id: UUID, contract_id: UUID, body: VoidIn, ctx: Context = Depends(require_member)):
     _rpc("fn_void_contract", _params(ctx, project_id, p_contract_id=str(contract_id), p_reason=body.reason))
     return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/vendor-link")
+def resend_vendor_link(project_id: UUID, contract_id: UUID, ctx: Context = Depends(require_member)):
+    """Email the vendor a new link to the signed contract; the old one stops working."""
+    _rpc("fn_resend_contract_link", _params(ctx, project_id, p_contract_id=str(contract_id)))
+    return _detail(ctx, project_id, contract_id)
+
+
+@vendor_router.post("/open")
+def open_vendor_contract(body: LinkIn):
+    """What the vendor sees: the signed contract, without budgets or bids."""
+    found = _rpc("fn_open_contract_link", {"p_token_hash": _hash(body.token)})
+    if not found:
+        raise HTTPException(404, "This link is not valid. Use the link in your most recent email.")
+    return found
+
+
+@vendor_router.post("/files/{file_id}")
+def open_vendor_contract_file(file_id: UUID, body: LinkIn):
+    found = _rpc("fn_contract_link_file", {"p_token_hash": _hash(body.token), "p_file_id": str(file_id)})
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found["file_path"], found["file_name"], found["bucket"])
 
 
 @router.post("/{contract_id}/files", status_code=201)

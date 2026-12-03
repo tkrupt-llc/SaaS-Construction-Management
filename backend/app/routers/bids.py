@@ -66,6 +66,15 @@ class LinkIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
 
 
+class AnswerIn(BaseModel):
+    answer: str = Field(min_length=1, max_length=10000)
+
+
+class QuestionIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    question: str = Field(min_length=1, max_length=5000)
+
+
 class AwardIn(BaseModel):
     bid_id: UUID
     reason: str = Field(default="", max_length=5000)  # needed when the bid is not the lowest
@@ -227,15 +236,56 @@ def resend(project_id: UUID, package_id: UUID, invitation_id: UUID, ctx: Context
     return _packages(ctx, project_id)
 
 
+def _links(ctx: Context, package_id: UUID) -> list[dict]:
+    """A fresh link for every invited vendor of the package, for an email to all of them."""
+    invitations = (get_service_client().table("bid_invitations").select("id").eq("bid_package_id", str(package_id))
+                   .eq("organization_id", ctx.organization_id).execute().data)
+    return [{"invitation_id": i["id"], **_link()} for i in invitations]
+
+
 @router.put("/{package_id}/deadline")
 def change_deadline(project_id: UUID, package_id: UUID, body: DeadlineIn, ctx: Context = Depends(require_member)):
     """Move an open package's deadline and email every invited vendor."""
-    invitations = (get_service_client().table("bid_invitations").select("id").eq("bid_package_id", str(package_id))
-                   .eq("organization_id", ctx.organization_id).execute().data)
-    links = [{"invitation_id": i["id"], **_link()} for i in invitations]
+    links = _links(ctx, package_id)
     deadline: datetime = body.deadline
     _rpc("fn_change_bid_deadline", _params(ctx, project_id, p_package_id=str(package_id),
                                            p_deadline=deadline.isoformat(), p_links=links))
+    return _packages(ctx, project_id)
+
+
+@router.post("/{package_id}/questions/{question_id}/answer")
+def answer_question(project_id: UUID, package_id: UUID, question_id: UUID, body: AnswerIn,
+                    ctx: Context = Depends(require_member)):
+    """Answer a vendor's question. Every invited vendor is emailed the answer, without the asker's name."""
+    _rpc("fn_answer_bid_question", _params(ctx, project_id, p_package_id=str(package_id), p_question_id=str(question_id),
+                                           p_answer=body.answer, p_links=_links(ctx, package_id)))
+    return _packages(ctx, project_id)
+
+
+@router.post("/{package_id}/addenda", status_code=201)
+def add_addendum(project_id: UUID, package_id: UUID, title: str = Form(min_length=1, max_length=200),
+                 description: str = Form(default="", max_length=10000), files: list[UploadFile] = File(default=[]),
+                 ctx: Context = Depends(require_member)):
+    """Issue a numbered addendum while bidding is open: a note and up to 5 files, emailed to every invited vendor."""
+    require_visible_project(ctx, project_id)
+    if len(files) > MAX_BID_FILES:
+        raise HTTPException(422, f"Add up to {MAX_BID_FILES} files to an addendum")
+    checked = [_checked(f) for f in files]
+    stored: list[dict] = []
+    try:
+        for name, ext, mime, data in checked:
+            path = f"{ctx.organization_id}/{package_id}/{uuid.uuid4()}.{ext}"
+            try:
+                _bucket().upload(path, data, {"content-type": mime})
+            except Exception as exc:
+                log.exception("Addendum file upload failed")
+                raise HTTPException(502, "A file could not be stored. Try again.") from exc
+            stored.append({"name": name, "path": path, "size": len(data)})
+        _rpc("fn_add_bid_addendum", _params(ctx, project_id, p_package_id=str(package_id), p_title=title,
+                                            p_description=description, p_files=stored, p_links=_links(ctx, package_id)))
+    except Exception:
+        _remove([f["path"] for f in stored])
+        raise
     return _packages(ctx, project_id)
 
 
@@ -293,6 +343,13 @@ def open_file(file_id: UUID, body: LinkIn):
     return _signed(found["file_path"], found["file_name"])
 
 
+@public_router.post("/questions")
+def ask_question(body: QuestionIn):
+    """A vendor's question while bidding is open. The team answers it for every vendor."""
+    _rpc("fn_ask_bid_question", {"p_token_hash": _hash(body.token), "p_question": body.question})
+    return open_link(LinkIn(token=body.token))
+
+
 @public_router.post("/submit")
 def submit_bid(token: str = Form(min_length=20, max_length=200), bid: str = Form(max_length=100_000),
                files: list[UploadFile] = File(default=[])):
@@ -328,3 +385,16 @@ def submit_bid(token: str = Form(min_length=20, max_length=200), bid: str = Form
 def bid_board(ctx: Context = Depends(require_member)):
     """Every package on the projects you can see, without prices."""
     return _rpc("fn_bid_board", {"p_organization_id": ctx.organization_id, "p_actor": ctx.user_id})
+
+
+def send_bid_reminders(organization_id: str | None = None) -> int:
+    """One reminder to each invited vendor that has not bid, 48 hours before the deadline.
+    The email worker calls it; tests pass one organization. Returns how many were sent."""
+    due = _rpc("fn_bid_reminders_due", {"p_organization_id": organization_id}) or []
+    sent = 0
+    for row in due:
+        link = _link()
+        if _rpc("fn_send_bid_reminder", {"p_invitation_id": row["invitation_id"], "p_token_hash": link["token_hash"],
+                                         "p_link": link["link"]}):
+            sent += 1
+    return sent

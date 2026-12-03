@@ -8,7 +8,7 @@ import { BID_STATUS } from "./bidStatus";
 type BoardRow = {
   id: string; project_id: string; project_name: string; name: string; trade_name: string | null;
   status: BidPackage["status"]; deadline: string | null; opened_at: string | null; pricing: "lines" | "total";
-  invited: number; bids_received: number; budget: number; award: BidAward | null;
+  invited: number; bids_received: number; open_questions: number; budget: number; award: BidAward | null;
 };
 
 // "Active" hides what is finished: awarded and cancelled packages.
@@ -81,6 +81,7 @@ export function BidsPage({ organization, token, onOpen }: {
                     <td>
                       <StatusChip tone={BID_STATUS[r.status].tone}>{BID_STATUS[r.status].label}</StatusChip>
                       {r.status === "closed" && r.bids_received > 0 && <span className="cell-sub">Ready to open</span>}
+                      {r.open_questions > 0 && <span className="cell-sub">{r.open_questions} question{r.open_questions === 1 ? "" : "s"} to answer</span>}
                       {r.award?.status === "in_review" && <span className="cell-sub">Award waiting for approval</span>}
                       {r.award?.status === "awarded" && <span className="cell-sub">{r.award.vendor_name}, {money(r.award.amount)}</span>}
                     </td>

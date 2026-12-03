@@ -4,6 +4,36 @@ import { api, authHeaders, getApiError, type BidComparison, type BidPackage, typ
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { Badge, Card, Notice, Spinner } from "../components/ui";
 
+/** One CSV cell: quoted, with quotes doubled. Values starting with = + - @ are prefixed so Excel shows them as text. */
+const cell = (value: string | number | null | undefined) => {
+  const text = value === null || value === undefined ? "" : String(value);
+  const safe = typeof value === "string" && /^[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
+
+/** Downloads the comparison as a CSV file that opens in Excel. */
+function exportCsv(name: string, data: BidComparison) {
+  const { lines, bids } = data;
+  const byLine = data.pricing === "lines";
+  const rows: (string | number | null)[][] = [
+    ["Budget line", "Budget", ...bids.map((b) => b.vendor_name)],
+    ...lines.map((l) => [l.label, l.budget, ...bids.map((b) => (byLine ? b.prices[l.id] ?? "Not priced" : "In the total"))]),
+    ["Total", lines.reduce((sum, l) => sum + l.budget, 0), ...bids.map((b) => b.total)],
+    ["Tax", null, ...bids.map((b) => (b.includes_tax ? "Included" : "Not included"))],
+    ["Earliest start", null, ...bids.map((b) => b.start_date ?? "")],
+    ["Exclusions", null, ...bids.map((b) => b.exclusions ?? "")],
+    ["Notes", null, ...bids.map((b) => b.notes ?? "")],
+    ["Submitted", null, ...bids.map((b) => b.submitted_at)],
+  ];
+  const csv = "\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name.replace(/[^\w -]+/g, "").trim() || "bids"} - bid comparison.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 const AWARD = { in_review: "is waiting for approval", rejected: "was rejected", withdrawn: "was withdrawn", cancelled: "was cancelled" };
 
 /** Task 8.6: the opened bids side by side, against the package's budget. */
@@ -52,8 +82,14 @@ export function BidComparisonCard({ bid, project, organization, token, refresh, 
     <tr><td>{label}</td><td className="num" />{bids.map((b) => <td key={b.id} className="num">{cell(b)}</td>)}</tr>
   );
 
+  const actions = (
+    <div className="btn-row">
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => exportCsv(bid.name, data)}>Export to Excel</button>
+      {close}
+    </div>
+  );
   return (
-    <Card flush title="Compare bids" actions={close}
+    <Card flush title="Compare bids" actions={actions}
       description={`Opened ${formatDateTime(data.opened_at)} by ${data.opened_by}.${data.no_bid.length ? ` No bid from ${data.no_bid.join(", ")}.` : ""}`}>
       {award && (
         <div className="padded">

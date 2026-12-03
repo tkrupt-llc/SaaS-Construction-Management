@@ -129,6 +129,50 @@ def render(template: str, values: dict, override: dict | None = None) -> Rendere
             [f"Hello {v.get('contact_name', '')},",
              f"{v.get('organization_name', '')} cancelled the bid for {v.get('package_name', '')} on {v.get('project_name', '')}.",
              "You do not need to do anything."], None)
+    if template == "bid_reminder":
+        return _build(
+            f"Reminder: bids due {v.get('deadline', '')} for {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} has not received your bid for {v.get('package_name', '')} on {v.get('project_name', '')} yet.",
+             f"Bids are due by {v.get('deadline', '')}. If you do not plan to bid, you can ignore this email."],
+            ("View the bid package", v["accept_url"]))
+    if template == "bid_question":
+        return _build(
+            f"Question from {v.get('vendor_name', '')}: {v.get('package_name', '')}",
+            [f"{v.get('vendor_name', '')} asked a question about {v.get('package_name', '')} on {v.get('project_name', '')}:",
+             v.get("question", ""),
+             "Answer it on the package's Questions tab. The answer goes to every invited vendor, without the vendor's name."],
+            ("Open the app", v["request_url"]) if v.get("request_url") else None)
+    if template == "bid_answer":
+        return _build(
+            f"Question answered: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} answered a question about {v.get('package_name', '')} on {v.get('project_name', '')}. "
+             "It goes to every invited vendor.",
+             f"Question: {v.get('question', '')}", f"Answer: {v.get('answer', '')}",
+             f"Bids are due by {v.get('deadline', '')}."],
+            ("View the bid package", v["accept_url"]))
+    if template == "bid_addendum":
+        files = int(v.get("files") or 0)
+        return _build(
+            f"{v.get('addendum_number', 'Addendum')}: {v.get('package_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} issued {v.get('addendum_number', 'an addendum')} for {v.get('package_name', '')} "
+             f"on {v.get('project_name', '')}: {v.get('title', '')}.",
+             v.get("description", ""),
+             f"It has {files} new file{'' if files == 1 else 's'}." if files else "",
+             f"Please take it into account in your bid. Bids are due by {v.get('deadline', '')}."],
+            ("View the bid package", v["accept_url"]))
+    if template == "contract_link":
+        link = f"{v.get('request_url', '')}/?contract#{values.get('contract_token', '')}"
+        return _build(
+            f"Your contract {v.get('contract_number', '')} with {v.get('organization_name', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} has signed contract {v.get('contract_number', '')} ({v.get('title', '')}) "
+             f"for {v.get('project_name', '')}.",
+             "The link below shows the contract, its files and approved changes. It is personal to you, so please do not forward it. "
+             "Any earlier link to this contract no longer works."],
+            ("View your contract", link))
     if template == "bid_awarded":
         return _build(
             f"Bid awarded: {v.get('package_name', '')}",

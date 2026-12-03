@@ -100,6 +100,12 @@ def process_due_reminders(limit: int = 50) -> int:
     return completed
 
 
+def send_bid_reminders() -> int:
+    """Reminders to vendors that have not bid, 48 hours before the deadline."""
+    from ..routers.bids import send_bid_reminders as send  # the links are made there
+    return send()
+
+
 def queue_vendor_expiry_emails() -> int:
     """Queue today's expiring-document emails; the database sends each one once a day."""
     return get_service_client().rpc("fn_queue_vendor_expiry_emails", {}).execute().data
@@ -113,6 +119,7 @@ async def run_forever() -> None:
         try:
             if time.monotonic() - last_expiry_check >= EXPIRY_CHECK_SECONDS:
                 await asyncio.to_thread(queue_vendor_expiry_emails)
+                await asyncio.to_thread(send_bid_reminders)
                 last_expiry_check = time.monotonic()
             if time.monotonic() - last_esign_check >= ESIGN_CHECK_SECONDS:
                 await asyncio.to_thread(esign.sync_active)

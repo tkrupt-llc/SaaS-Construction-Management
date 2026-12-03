@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, getApiError, type BidContent } from "../lib/api";
+import { api, getApiError, type BidAddendum, type BidContent, type BidQuestion } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { CenteredScreen, Detail, Field, Notice, Spinner } from "../components/ui";
 
-type BidFile = { id: string; file_name: string; file_size: number };
+type BidFile = { id: string; file_name: string; file_size: number; addendum_number?: string | null };
 type VendorBid = {
   organization_name: string; project_name: string; vendor_name: string; package_name: string;
   deadline: string; timezone: string; currency: string; pricing: "lines" | "total"; status: "open" | "closed" | "cancelled"; my_bid: BidContent | null;
   scope?: string; trade_name?: string | null; files?: BidFile[]; lines?: { id: string; label: string }[];
+  addenda?: BidAddendum[]; questions?: BidQuestion[];
 };
 
 /** Tasks 8.4 and 8.6: what an invited vendor sees, without an account. */
@@ -59,11 +60,27 @@ export function VendorBidPage({ token }: { token: string }) {
               {bid.files?.map((f) => (
                 <li key={f.id} className="team-row">
                   <button type="button" className="row-link" disabled={open.isPending} onClick={() => open.mutate(f.id)}>{f.file_name}</button>
-                  <span className="cell-sub">{Math.max(1, Math.round(f.file_size / 1024))} KB</span>
+                  <span className="cell-sub">{f.addendum_number && `${f.addendum_number} · `}{Math.max(1, Math.round(f.file_size / 1024))} KB</span>
                 </li>
               ))}
             </ul>
             {open.isError && <Notice>{getApiError(open.error)}</Notice>}
+            {(bid.addenda?.length ?? 0) > 0 && (
+              <>
+                <h3>Addenda</h3>
+                <Notice tone="info">Take these changes into account in your bid.</Notice>
+                <ul className="team-list">
+                  {bid.addenda?.map((a) => (
+                    <li key={a.id} className="question">
+                      <span className="cell-title">{a.number}: {a.title}</span>
+                      <span className="cell-sub">Issued {formatDateTime(a.issued_at)}</span>
+                      {a.description && <p className="pre-line">{a.description}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <Questions bid={bid} token={token} onDone={(updated) => queryClient.setQueryData(queryKey, updated)} />
           </>
         )}
         {mine && !editing && (
@@ -184,5 +201,44 @@ function BidForm({ bid, token, onCancel, onDone }: {
         </div>
       </fieldset>
     </form>
+  );
+}
+
+/** Questions to the team. Answers go to every invited vendor, without the asker's name. */
+function Questions({ bid, token, onDone }: { bid: VendorBid; token: string; onDone: (updated: VendorBid) => void }) {
+  const [text, setText] = useState("");
+  const ask = useMutation({
+    mutationFn: async () => (await api.post<VendorBid>("/vendor-bids/questions", { token, question: text.trim() })).data,
+    onSuccess: (updated) => { setText(""); onDone(updated); },
+  });
+  const questions = bid.questions ?? [];
+  return (
+    <div className="stack bid-section">
+      <h3>Questions</h3>
+      <p className="field-hint">Ask {bid.organization_name} about this bid. Answers are shared with every invited vendor, without your name.</p>
+      {questions.length > 0 && (
+        <ul className="team-list">
+          {questions.map((q) => (
+            <li key={q.id} className="question">
+              <p className="pre-line"><strong>Q:</strong> {q.question}</p>
+              {q.answer ? <p className="pre-line"><strong>A:</strong> {q.answer}</p>
+                : <span className="cell-sub">Your question · waiting for an answer</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); ask.mutate(); }}>
+        <label className="field">
+          <span className="field-label">Your question</span>
+          <textarea className="input textarea" rows={3} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        {ask.isError && <Notice>{getApiError(ask.error)}</Notice>}
+        <div className="btn-row">
+          <button type="submit" className="btn btn-secondary" disabled={ask.isPending || !text.trim()}>
+            {ask.isPending ? <><Spinner />Sending…</> : "Send question"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

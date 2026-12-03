@@ -229,6 +229,8 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("GET", "/docs/oauth2-redirect"), ("GET", "/redoc"),
         ("POST", "/webhooks/ses/events"),
         ("POST", "/vendor-bids/open"), ("POST", "/vendor-bids/submit"), ("POST", "/vendor-bids/files/{file_id}"),
+        ("POST", "/vendor-bids/questions"),
+        ("POST", "/vendor-contracts/open"), ("POST", "/vendor-contracts/files/{file_id}"),
     }
     authenticated_without_membership = {
         ("POST", "/organizations"),
@@ -311,6 +313,9 @@ def test_api_routes_have_explicit_auth_dependencies(service):
         ("POST", "/projects/{project_id}/bids/{package_id}/invitations"),
         ("POST", "/projects/{project_id}/bids/{package_id}/invitations/{invitation_id}/resend"),
         ("PUT", "/projects/{project_id}/bids/{package_id}/deadline"),
+        ("POST", "/projects/{project_id}/bids/{package_id}/questions/{question_id}/answer"),
+        ("POST", "/projects/{project_id}/bids/{package_id}/addenda"),
+        ("POST", "/projects/{project_id}/contracts/{contract_id}/vendor-link"),
         ("POST", "/projects/{project_id}/bids/{package_id}/cancel"),
         ("POST", "/projects/{project_id}/bids/{package_id}/open"),
         ("POST", "/projects/{project_id}/bids/{package_id}/award"),

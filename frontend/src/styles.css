@@ -669,6 +669,9 @@ code, .mono { font-family: var(--font-mono); }
 .team-row { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .team-row:first-child { border-top: 0; }
 .team-row .person-text { flex: 1; min-width: 0; }
+.question { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border); }
+.question:first-child { border-top: 0; }
+.question p { margin: 0; }
 .team-roles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
 

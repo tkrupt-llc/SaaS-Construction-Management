@@ -6,7 +6,7 @@ import { useProjectBudget, useTrades, useVendors } from "../lib/queries";
 import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
 import { BidComparisonCard } from "./BidComparisonCard";
-import { PackageContract } from "./ProjectContractsTab";
+import { CONTRACT_STATUS, PackageContract, useContracts } from "./ProjectContractsTab";
 import { BID_STATUS as STATUS } from "./bidStatus";
 import { ExpiryMark, average } from "./VendorsPage";
 
@@ -72,6 +72,7 @@ export function ProjectBidsTab({ project, organization, token, initialPackageId,
                     <td>
                       <StatusChip tone={STATUS[p.status].tone}>{STATUS[p.status].label}</StatusChip>
                       {p.award?.status === "awarded" && <span className="cell-sub">{p.award.vendor_name}</span>}
+                      {waiting(p) > 0 && <span className="cell-sub">{waiting(p)} question{waiting(p) === 1 ? "" : "s"} to answer</span>}
                     </td>
                   </tr>
                 ))}
@@ -91,7 +92,9 @@ export function ProjectBidsTab({ project, organization, token, initialPackageId,
 }
 
 type Refresh = () => Promise<void>;
-type PackageTab = "details" | "vendors" | "bids";
+type PackageTab = "details" | "vendors" | "questions" | "bids";
+/** Questions still waiting while bidding is open. */
+const waiting = (p: BidPackage) => (p.status === "open" ? p.questions.filter((q) => !q.answer).length : 0);
 
 /** One package: what it is, who is invited, and the bids. */
 function PackagePage({ bid, canEdit, project, organization, token, refresh, onBack, onOpenContract }: {
@@ -124,6 +127,7 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
   const tabs: { id: PackageTab; label: string }[] = [
     { id: "details", label: "Details" },
     { id: "vendors", label: `Vendors (${bid.invitations.length})` },
+    ...(draft ? [] : [{ id: "questions" as const, label: `Questions (${bid.questions.length})` }]),
     { id: "bids", label: `Bids (${bid.bids_received})` },
   ];
 
@@ -151,6 +155,8 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
         </div>
       </div>
       {error && <Notice>{getApiError(error)}</Notice>}
+      <NextStep bid={bid} canEdit={canEdit} project={project} organization={organization} token={token}
+        go={(next) => go(next)} onOpenContract={onOpenContract} />
       <div className="tabs" role="tablist" aria-label="Bid package">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
@@ -175,6 +181,15 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
               )}
             {canEdit && (live || bid.status === "closed") && <Deadline key={bid.deadline} bid={bid} path={path} token={token} refresh={refresh} />}
             <Files bid={bid} editable={canEdit && draft} path={path} token={token} refresh={refresh} />
+            {(bid.addenda.length > 0 || (canEdit && live)) && <Addenda bid={bid} canEdit={canEdit && live} path={path} token={token} refresh={refresh} />}
+          </div>
+        </Card>
+      )}
+
+      {tab === "questions" && (
+        <Card>
+          <div className="stack tab-body">
+            <Questions bid={bid} canEdit={canEdit && live} path={path} token={token} refresh={refresh} />
           </div>
         </Card>
       )}
@@ -317,9 +332,9 @@ function Files({ bid, editable, path, token, refresh }: PartProps & { editable: 
           <li key={d.id} className="team-row">
             <div className="person-text">
               <button type="button" className="row-link" disabled={open.isPending} onClick={() => open.mutate(d.id)}>{d.file_name}</button>
-              <span className="cell-sub">{Math.max(1, Math.round(d.file_size / 1024))} KB</span>
+              <span className="cell-sub">{d.addendum_number && `${d.addendum_number} · `}{Math.max(1, Math.round(d.file_size / 1024))} KB</span>
             </div>
-            {editable && (
+            {editable && !d.addendum_number && (
               <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
                 onClick={() => { if (window.confirm(`Remove ${d.file_name}?`)) remove.mutate(d.id); }}>Remove</button>
             )}
@@ -328,7 +343,7 @@ function Files({ bid, editable, path, token, refresh }: PartProps & { editable: 
       </ul>
       {editable && (
         <Field label="Add a file" type="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx" disabled={upload.isPending}
-          hint="PDF, PNG, JPEG or Excel, up to 25 MB. Files are fixed once vendors are invited."
+          hint="PDF, PNG, JPEG or Excel, up to 25 MB. Once vendors are invited, new files go out as an addendum."
           onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate(file); e.target.value = ""; }} />
       )}
       {upload.isPending && <div className="inline-loading"><Spinner />Uploading…</div>}
@@ -379,7 +394,7 @@ function Invited({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: 
             <div className="person-text">
               <span className="cell-title">{i.vendor_name} <Badge tone={i.submitted_at ? "primary" : i.opened_at ? "success" : "neutral"}>{i.submitted_at ? "Bid received" : i.opened_at ? "Opened" : "Sent"}</Badge></span>
               <span className="cell-sub">{i.contact_name} · {i.email}{i.submitted_at ? ` · bid ${formatDateTime(i.submitted_at)}${i.versions > 1 ? ` (version ${i.versions})` : ""}`
-                : i.sent_at && ` · sent ${formatDateTime(i.sent_at)}`}</span>
+                : i.sent_at && ` · sent ${formatDateTime(i.sent_at)}`}{!i.submitted_at && i.reminder_sent_at && ` · reminded ${formatDateTime(i.reminder_sent_at)}`}</span>
             </div>
             {canEdit && (
               <button type="button" className="btn btn-ghost btn-sm" disabled={resend.isPending}
@@ -473,5 +488,137 @@ function Deadline({ bid, path, token, refresh }: PartProps) {
       </div>
       {save.isError && <Notice>{getApiError(save.error)}</Notice>}
     </form>
+  );
+}
+
+/** What to do next on this package, so nobody has to guess after each step. */
+function NextStep({ bid, canEdit, project, organization, token, go, onOpenContract }: {
+  bid: BidPackage; canEdit: boolean; project: ProjectDetail; organization: Organization; token: string;
+  go: (tab: PackageTab) => void; onOpenContract: (contractId: string) => void;
+}) {
+  const contracts = useContracts(token, organization.id, project.id);
+  const contract = (contracts.data ?? []).find((c) => c.package_id === bid.id && c.status !== "terminated");
+  const link = (label: string, tab: PackageTab) => <> <button type="button" className="link-btn" onClick={() => go(tab)}>{label}</button></>;
+  const missing = [!bid.scope && "a scope", bid.lines.length === 0 && "budget lines",
+    (!bid.deadline || new Date(bid.deadline) <= new Date()) && "a future deadline"].filter(Boolean);
+  const asked = waiting(bid);
+  let step: React.ReactNode = null;
+  if (bid.status === "draft") {
+    step = missing.length ? <>Add {missing.join(", ")}, then invite vendors.{link("Details", "details")}</>
+      : <>Invite vendors. After that only the deadline can change, and new files go out as addenda.{link("Vendors", "vendors")}</>;
+  } else if (bid.status === "open") {
+    const bids = `${bid.bids_received} of ${bid.invitations.length} vendors have bid`;
+    step = asked ? <>{asked} question{asked === 1 ? " is" : "s are"} waiting for an answer. {bids}.{link("Questions", "questions")}</>
+      : <>Bidding is open until {bid.deadline && formatDateTime(bid.deadline)}. {bids}. Vendors who haven't bid get a reminder 2 days before.</>;
+  } else if (bid.status === "closed") {
+    step = bid.bids_received ? <>The deadline has passed. Open the bids to compare them.{link("Bids", "bids")}</>
+      : <>No bids came in. Move the deadline on Details, or cancel the package.</>;
+  } else if (bid.status === "evaluating") {
+    step = bid.award?.status === "in_review" ? <>The award to {bid.award.vendor_name} is waiting for approval in Approvals.</>
+      : <>Compare the bids and recommend one for award. It goes for approval.{link("Bids", "bids")}</>;
+  } else if (bid.status === "awarded") {
+    step = !contract ? <>Awarded to {bid.award?.vendor_name}. Next, create the contract with the button above.</>
+      : contract.status === "draft" ? <>Contract {contract.contract_number} is a draft. Open it to check the terms and get it signed.{" "}
+        <button type="button" className="link-btn" onClick={() => onOpenContract(contract.id)}>Open contract</button></>
+      : <>Done: contract {contract.contract_number} is {CONTRACT_STATUS[contract.status].label.toLowerCase()}.</>;
+  }
+  if (!step || (!canEdit && bid.status !== "awarded")) return null;
+  return <Notice tone={bid.status === "awarded" && contract?.status === "executed" ? "success" : "info"}><strong>Next step: </strong>{step}</Notice>;
+}
+
+/** Questions vendors asked through their link. An answer goes to every invited vendor. */
+function Questions({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: boolean }) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const send = useMutation({
+    mutationFn: async (id: string) => {
+      await api.post(`${path}/${bid.id}/questions/${id}/answer`, { answer: drafts[id] }, { headers: authHeaders(token) });
+    },
+    onSuccess: refresh,
+  });
+  return (
+    <div className="stack bid-section">
+      <h3>Questions from vendors</h3>
+      <p className="field-hint">Vendors ask through their bid link while bidding is open. Your answer is emailed to every invited vendor, without the asker's name.</p>
+      {bid.questions.length === 0 && <p className="field-hint">No questions yet.</p>}
+      <ul className="team-list">
+        {bid.questions.map((q) => (
+          <li key={q.id} className="question">
+            <span className="cell-sub">{q.vendor_name} · {formatDateTime(q.asked_at)}</span>
+            <p className="pre-line"><strong>Q:</strong> {q.question}</p>
+            {q.answer
+              ? <p className="pre-line"><strong>A:</strong> {q.answer} <span className="cell-sub">{q.answered_by} · {q.answered_at && formatDateTime(q.answered_at)}</span></p>
+              : canEdit
+                ? (
+                  <form className="stack" onSubmit={(e: FormEvent) => {
+                    e.preventDefault();
+                    if (window.confirm("Send this answer to every invited vendor?")) send.mutate(q.id);
+                  }}>
+                    <textarea className="input textarea" rows={3} maxLength={10000} required placeholder="Your answer"
+                      value={drafts[q.id] ?? ""} onChange={(e) => setDrafts({ ...drafts, [q.id]: e.target.value })} />
+                    <div className="btn-row">
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={send.isPending || !(drafts[q.id] ?? "").trim()}>Answer all vendors</button>
+                    </div>
+                  </form>
+                )
+                : <Badge tone="neutral">Not answered</Badge>}
+          </li>
+        ))}
+      </ul>
+      {send.isError && <Notice>{getApiError(send.error)}</Notice>}
+    </div>
+  );
+}
+
+/** Numbered changes issued while bidding is open, each emailed to every invited vendor. */
+function Addenda({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: boolean }) {
+  const [title, setTitle] = useState("");
+  const [details, setDetails] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [inputKey, setInputKey] = useState(0);
+  const issue = useMutation({
+    mutationFn: async () => {
+      const form = new FormData();
+      form.append("title", title.trim());
+      form.append("description", details);
+      files.forEach((f) => form.append("files", f));
+      await api.post(`${path}/${bid.id}/addenda`, form, { headers: authHeaders(token) });
+    },
+    onSuccess: async () => { setTitle(""); setDetails(""); setFiles([]); setInputKey((k) => k + 1); await refresh(); },
+  });
+  return (
+    <div className="stack bid-section">
+      <h3>Addenda</h3>
+      {bid.addenda.length === 0 && <p className="field-hint">No addenda.</p>}
+      <ul className="team-list">
+        {bid.addenda.map((a) => (
+          <li key={a.id} className="question">
+            <span className="cell-title">{a.number}: {a.title}</span>
+            <span className="cell-sub">Issued {formatDateTime(a.issued_at)}</span>
+            {a.description && <p className="pre-line">{a.description}</p>}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <form className="stack" onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          if (window.confirm("Issue this addendum? Every invited vendor is emailed.")) issue.mutate();
+        }}>
+          <p className="field-hint">Changed drawings or scope after inviting? Issue an addendum. It gets the next number and every invited vendor is emailed. Move the deadline too if they need more time.</p>
+          <Field label="Title" value={title} maxLength={200} required placeholder="Revised electrical drawings" onChange={(e) => setTitle(e.target.value)} />
+          <label className="field">
+            <span className="field-label">Details (optional)</span>
+            <textarea className="input textarea" rows={3} maxLength={10000} value={details} onChange={(e) => setDetails(e.target.value)} />
+          </label>
+          <Field key={inputKey} label="Files (optional)" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx"
+            hint="PDF, PNG, JPEG or Excel, up to 25 MB each, 5 at most" onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, 5))} />
+          {issue.isError && <Notice>{getApiError(issue.error)}</Notice>}
+          <div className="btn-row">
+            <button type="submit" className="btn btn-secondary" disabled={issue.isPending || !title.trim()}>
+              {issue.isPending ? <><Spinner />Issuing…</> : "Issue addendum"}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
