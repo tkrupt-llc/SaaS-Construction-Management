@@ -2,12 +2,15 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, authHeaders, getApiError, type ContractDetail, type ContractRow, type ContractSigner, type ContractStatus,
-  type ContractType, type Organization, type ProjectBids, type ProjectDetail,
+  type ContractMilestone, type ContractType, type Organization, type ProjectBids, type ProjectDetail,
 } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
 import { Card, Detail, EmptyState, Field, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
 import { useContractTemplates, useOpenTemplate } from "./TemplatesPage";
+import { InvoiceForm, InvoiceTable } from "../components/Invoices";
+import { useSegment } from "../lib/route";
+import { confirmAction, confirmDiscard } from "../components/Confirm";
 
 export const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: ChipTone }> = {
   draft: { label: "Draft", tone: "grey" },
@@ -28,15 +31,16 @@ export function useContracts(token: string, organizationId: string, projectId: s
 }
 
 /** Tasks 8.10 and 8.11: contracts made from awards. A contract opens as its own page. */
-export function ProjectContractsTab({ project, organization, token, initialContractId }: {
-  project: ProjectDetail; organization: Organization; token: string; initialContractId?: string;
+export function ProjectContractsTab({ project, organization, token }: {
+  project: ProjectDetail; organization: Organization; token: string;
 }) {
   const query = useContracts(token, organization.id, project.id);
   const bids = useQuery({
     queryKey: ["project-bids", organization.id, project.id],
     queryFn: async () => (await api.get<ProjectBids>(`/projects/${project.id}/bids`, { headers: authHeaders(token) })).data,
   });
-  const [openId, setOpenId] = useState<string | null>(initialContractId ?? null);
+  const [openPart, setOpenId] = useSegment(3);
+  const openId = openPart ?? null;
   const money = (amount: number) => formatMoney(amount, organization.currency);
 
   if (openId) {
@@ -81,7 +85,9 @@ export function ProjectContractsTab({ project, organization, token, initialContr
         : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Contract</th><th>Vendor</th><th>Type</th><th className="num">Amount</th><th>Status</th></tr></thead>
+              <thead><tr><th>Contract</th><th>Vendor</th><th>Type</th><th className="num">Amount</th>
+                <th className="num">Billed</th><th className="num">Retained</th><th className="num">Paid</th><th className="num">Remaining</th>
+                <th>Status</th></tr></thead>
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id}>
@@ -92,6 +98,12 @@ export function ProjectContractsTab({ project, organization, token, initialContr
                     <td>{c.vendor_name}</td>
                     <td>{CONTRACT_TYPE[c.contract_type]}</td>
                     <td className="num">{money(c.amount)}</td>
+                    {c.invoice_totals ? <>
+                      <td className="num">{money(c.invoice_totals.billed)}</td>
+                      <td className="num">{money(c.invoice_totals.retention_held)}</td>
+                      <td className="num">{money(c.invoice_totals.paid)}</td>
+                      <td className="num">{money(Math.max(c.amount - c.invoice_totals.billed, 0))}</td>
+                    </> : <><td className="num">—</td><td className="num">—</td><td className="num">—</td><td className="num">—</td></>}
                     <td>
                       <StatusChip tone={CONTRACT_STATUS[c.status].tone}>{CONTRACT_STATUS[c.status].label}</StatusChip>
                       {c.signed_at && <span className="cell-sub">Signed {day(c.signed_at)}</span>}
@@ -157,7 +169,7 @@ export function PackageContract({ packageId, projectId, organization, token, can
   );
 }
 
-type ContractTab = "details" | "lines" | "files" | "changes";
+type ContractTab = "details" | "lines" | "milestones" | "invoices" | "files" | "changes";
 
 function ContractPage({ contractId, project, organization, token, onBack }: {
   contractId: string; project: ProjectDetail; organization: Organization; token: string; onBack: () => void;
@@ -169,7 +181,9 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
     queryKey,
     queryFn: async () => (await api.get<ContractDetail>(path, { headers: authHeaders(token) })).data,
   });
-  const [tab, setTab] = useState<ContractTab>("details");
+  const [tabPart, setTab] = useSegment(4);
+  const tab: ContractTab = (["details", "lines", "milestones", "invoices", "files", "changes"] as const)
+    .find((t) => t === tabPart) ?? "details";
   const [dirty, setDirty] = useState(false);
   const [panel, setPanel] = useState<"sign" | "void" | "send" | null>(null);
   const saved = (c: ContractDetail) => {
@@ -177,7 +191,7 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
     void queryClient.invalidateQueries({ queryKey: ["contracts", organization.id, project.id] });
     void queryClient.invalidateQueries({ queryKey: ["project-budget"] });
   };
-  const back = <button type="button" className="link-btn" onClick={() => { if (!dirty || window.confirm("Discard your unsaved changes?")) onBack(); }}>← All contracts</button>;
+  const back = <button type="button" className="link-btn" onClick={async () => { if (!dirty || await confirmDiscard()) onBack(); }}>← All contracts</button>;
   if (query.isLoading) return <><div className="page-back">{back}</div><div className="inline-loading"><Spinner />Loading contract…</div></>;
   if (query.isError || !query.data) return <><div className="page-back">{back}</div><Notice>{getApiError(query.error)}</Notice></>;
   const c = query.data;
@@ -185,14 +199,16 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
   const out = !!c.signature && OUT.includes(c.signature.status);
   const draft = c.status === "draft";
   const editable = c.can_edit && draft && !out;
-  const go = (next: ContractTab) => {
-    if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+  const go = async (next: ContractTab) => {
+    if (dirty && !(await confirmDiscard())) return;
     setDirty(false);
-    setTab(next);
+    setTab(next === "details" ? null : next);
   };
   const tabs: { id: ContractTab; label: string }[] = [
     { id: "details", label: "Details" },
     { id: "lines", label: `Lines (${c.lines.filter((l) => l.amount > 0).length})` },
+    ...(c.status === "executed" ? [{ id: "milestones" as const, label: `Milestones (${c.milestones.length})` }] : []),
+    ...(c.status !== "draft" || c.invoices.length > 0 ? [{ id: "invoices" as const, label: `Invoices (${c.invoices.length})` }] : []),
     { id: "files", label: `Files (${c.files.length + c.package_files.length})` },
     ...(c.status !== "draft" || c.change_orders.length > 0
       ? [{ id: "changes" as const, label: `Change orders (${c.change_orders.length})` }] : []),
@@ -212,12 +228,12 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
           <div className="btn-row">
             {draft && !out && <button type="button" className="btn btn-primary btn-sm" onClick={() => setPanel("send")}>Send for signature</button>}
             {draft && !out && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPanel("sign")}>Mark as signed</button>}
-            {c.status !== "terminated" && !out && <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => setPanel("void")}>Void</button>}
+            {(c.status === "draft" || c.status === "executed") && !out && <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => setPanel("void")}>Void</button>}
           </div>
         )}
       </div>
       {c.status === "terminated" && <Notice tone="info">Void: {c.void_reason}. It doesn't count on the budget.</Notice>}
-      {draft && !out && <Notice tone="info">A draft doesn't count on the budget. Send it for signature, or add the signed copy on Files and mark it as signed.</Notice>}
+      <NextStep c={c} out={out} money={money} go={go} />
       <div className="tabs" role="tablist" aria-label="Contract">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
@@ -232,6 +248,8 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
         : <DetailsView c={c} />)}
       {tab === "lines" && <Lines c={c} editable={editable} money={money} path={path} token={token}
         onSaved={(x) => { setDirty(false); saved(x); }} onDirty={() => setDirty(true)} />}
+      {tab === "milestones" && <Milestones c={c} money={money} path={path} token={token} onSaved={saved} />}
+      {tab === "invoices" && <Invoices c={c} money={money} path={path} token={token} onSaved={saved} />}
       {tab === "changes" && <ChangeOrders c={c} money={money} path={path} token={token} onSaved={() => void query.refetch()} />}
       {tab === "files" && <Files c={c} projectId={project.id} path={path} token={token} onSaved={saved} />}
       {tab === "files" && <Templates c={c} projectId={project.id} organizationId={organization.id} token={token} />}
@@ -239,6 +257,39 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
         onClose={() => setPanel(null)} onSaved={saved} />}
       {panel === "sign" && <SignPanel c={c} path={path} token={token} onClose={() => setPanel(null)} onSaved={saved} />}
       {panel === "void" && <VoidPanel c={c} path={path} token={token} onClose={() => setPanel(null)} onSaved={saved} />}
+    </div>
+  );
+}
+
+/** One line saying what has to happen next on this contract, with a button to the place to do it. */
+function NextStep({ c, out, money, go }: {
+  c: ContractDetail; out: boolean; money: (n: number) => string; go: (tab: ContractTab) => void;
+}) {
+  const count = (status: string[]) => c.invoices.filter((i) => status.includes(i.status)).length;
+  const s = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const t = c.invoice_totals;
+  let text: string | null = null;
+  let action: [string, ContractTab] | null = null;
+  if (c.status === "draft" && out) text = "Waiting for signatures. It counts on the budget once everyone has signed.";
+  else if (c.status === "draft") {
+    text = "Send it for signature, or add the signed copy on Files and mark it as signed. A draft doesn't count on the budget.";
+    action = ["Open files", "files"];
+  } else if (c.status === "executed") {
+    const review = count(["submitted", "on_hold"]);
+    const revise = count(["revision_requested"]);
+    const toPay = count(["approved_for_payment", "partially_paid"]);
+    if (!c.vendor_link && c.invoices.length === 0) { text = "Send the vendor their contract link, so they can send invoices."; action = ["Open details", "details"]; }
+    else if (review) { text = `${s(review, "invoice")} in review.`; action = ["Open invoices", "invoices"]; }
+    else if (revise) { text = `Waiting for the vendor to send a corrected invoice (${s(revise, "invoice")} sent back).`; action = ["Open invoices", "invoices"]; }
+    else if (toPay) text = `${s(toPay, "invoice")} approved and waiting to be paid.`;
+    else if (t.billed < c.amount) text = `Waiting for the vendor's next invoice. ${money(c.amount - t.billed)} left to bill.`;
+    else if (t.releasable > 0) { text = `All billed. ${money(t.releasable)} of retention can be released.`; action = ["Open invoices", "invoices"]; }
+  }
+  if (!text) return null;
+  return (
+    <div className="notice notice-info next-step" role="status">
+      <span><strong>Next:</strong> {text}</span>
+      {action && <button type="button" className="btn btn-secondary btn-sm" onClick={() => go(action[1])}>{action[0]}</button>}
     </div>
   );
 }
@@ -415,7 +466,7 @@ function Files({ c, projectId, path, token, onSaved }: {
               </div>
               {c.can_edit && c.status === "draft" && (
                 <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-                  onClick={() => { if (window.confirm(`Remove ${d.file_name}?`)) remove.mutate(d.id); }}>Remove</button>
+                  onClick={async () => { if (await confirmAction(`Remove ${d.file_name}?`, { confirm: "Remove", danger: true })) remove.mutate(d.id); }}>Remove</button>
               )}
             </li>
           ))}
@@ -621,13 +672,17 @@ function SignatureCard({ c, path, token, onSaved }: {
         </div>
       )}
       {cancelling && (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); cancel.mutate(); }}>
-          <Field label="Why cancel the signing" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} required />
-          <div className="btn-row">
-            <button type="submit" className="btn btn-danger btn-sm" disabled={cancel.isPending}>Cancel signing</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCancelling(false)}>Keep it</button>
-          </div>
-        </form>
+        <SidePanel open center onOpenChange={(next) => { if (!next) setCancelling(false); }} title="Cancel signing"
+          description="DocuSign stops the envelope and the contract becomes a draft again.">
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); cancel.mutate(); }}>
+            <Field label="Why cancel the signing" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} required />
+            {cancel.isError && <Notice>{getApiError(cancel.error)}</Notice>}
+            <div className="btn-row">
+              <button type="submit" className="btn btn-danger" disabled={cancel.isPending}>Cancel signing</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setCancelling(false)}>Keep it</button>
+            </div>
+          </form>
+        </SidePanel>
       )}
       {error && <Notice>{getApiError(error)}</Notice>}
     </Card>
@@ -767,7 +822,7 @@ function ChangeOrderPanel({ c, money, path, token, onClose, onSaved }: {
     onSuccess: onSaved,
   });
   return (
-    <SidePanel open onOpenChange={(next) => { if (!next) onClose(); }} title="New change order"
+    <SidePanel wide open onOpenChange={(next) => { if (!next) onClose(); }} title="New change order"
       description="Add (+) or take away (−) on each budget line, or change the days. Nothing changes on the contract until the change order is approved.">
       <form className="stack" onSubmit={(e) => { e.preventDefault(); ask.mutate(); }}>
         <Field label="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required placeholder="Extra circuits for two rooms" />
@@ -823,7 +878,7 @@ function VendorLinkCard({ c, path, token, onSaved }: {
     <Card title="Vendor link" description="The vendor sees the signed contract, its files and approved changes through a personal link, without an account."
       actions={c.can_edit && (
         <button type="button" className="btn btn-secondary btn-sm" disabled={send.isPending}
-          onClick={() => { if (!link || window.confirm("Send a new link? The old one stops working.")) send.mutate(); }}>
+          onClick={async () => { if (!link || await confirmAction("Send a new link?", { detail: "The old one stops working.", confirm: "Send new link" })) send.mutate(); }}>
           {send.isPending ? <><Spinner />Sending…</> : link ? "Send new link" : "Send link"}
         </button>
       )}>
@@ -832,5 +887,214 @@ function VendorLinkCard({ c, path, token, onSaved }: {
         : <p className="field-hint">No link has been sent yet.</p>}
       {send.isError && <Notice>{getApiError(send.error)}</Notice>}
     </Card>
+  );
+}
+
+/** Phase 9, task 2: payable steps of the contract's lines. Done milestones can be invoiced. */
+function Milestones({ c, money, path, token, onSaved }: {
+  c: ContractDetail; money: (n: number) => string; path: string; token: string; onSaved: (c: ContractDetail) => void;
+}) {
+  const [editing, setEditing] = useState<ContractMilestone | "new" | null>(null);
+  const headers = authHeaders(token);
+  const done = useMutation({
+    mutationFn: async ({ id, value }: { id: string; value: boolean }) =>
+      (await api.put<ContractDetail>(`${path}/milestones/${id}/done`, { done: value }, { headers })).data,
+    onSuccess: onSaved,
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => (await api.delete<ContractDetail>(`${path}/milestones/${id}`, { headers })).data,
+    onSuccess: onSaved,
+  });
+  const lines = c.lines.filter((l) => l.amount > 0);
+  const error = done.error ?? remove.error;
+  return (
+    <Card flush title="Milestones"
+      description="Optional. Split a line into payable steps. The vendor can invoice a step once it is marked done; a line without milestones can be invoiced as work progresses."
+      actions={c.can_edit && <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing("new")}>Add milestone</button>}>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Line and milestone</th><th>Due</th><th className="num">Amount</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {lines.map((l) => {
+              const steps = c.milestones.filter((m) => m.line_id === l.line_id);
+              const planned = steps.reduce((sum, m) => sum + m.amount, 0);
+              return [
+                <tr key={l.line_id} className="budget-total">
+                  <td>{l.label}</td><td />
+                  <td className="num">{money(l.amount)}</td>
+                  <td colSpan={2}><span className="cell-sub">
+                    {steps.length ? `Billable ${money(c.billable[l.line_id] ?? 0)}${planned < l.amount ? ` · ${money(l.amount - planned)} not in a milestone` : ""}`
+                      : "No milestones: billable as work progresses"}
+                  </span></td>
+                </tr>,
+                ...steps.map((m) => (
+                  <tr key={m.id}>
+                    <td className="indent">{m.name}</td>
+                    <td>{m.due_date ? day(m.due_date) : "—"}</td>
+                    <td className="num">{money(m.amount)}</td>
+                    <td>
+                      <StatusChip tone={m.done_at ? "green" : "grey"}>{m.done_at ? "Done" : "Not done"}</StatusChip>
+                      {m.done_at && <span className="cell-sub">{day(m.done_at)}{m.done_by && ` by ${m.done_by}`}</span>}
+                    </td>
+                    <td className="num">
+                      {c.can_edit && (
+                        <span className="btn-row">
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={done.isPending}
+                            onClick={async () => {
+                              if (m.done_at || await confirmAction(`Mark ${m.name} done?`, { detail: `The vendor can then invoice ${money(m.amount)}.`, confirm: "Mark done" })) done.mutate({ id: m.id, value: !m.done_at });
+                            }}>{m.done_at ? "Mark not done" : "Mark done"}</button>
+                          {!m.done_at && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(m)}>Edit</button>}
+                          {!m.done_at && <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
+                            onClick={async () => { if (await confirmAction(`Remove ${m.name}?`, { confirm: "Remove", danger: true })) remove.mutate(m.id); }}>Remove</button>}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                )),
+              ];
+            })}
+          </tbody>
+        </table>
+      </div>
+      {error && <div className="padded"><Notice>{getApiError(error)}</Notice></div>}
+      {editing && <MilestonePanel c={c} milestone={editing === "new" ? null : editing} path={path} token={token}
+        onClose={() => setEditing(null)} onSaved={(x) => { setEditing(null); onSaved(x); }} />}
+    </Card>
+  );
+}
+
+/** Phase 9, task 3: the contract's invoices; those who run bidding can enter a paper or emailed one for the vendor. */
+function Invoices({ c, money, path, token, onSaved }: {
+  c: ContractDetail; money: (n: number) => string; path: string; token: string; onSaved: (c: ContractDetail) => void;
+}) {
+  const [writing, setWriting] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const [releaseNotes, setReleaseNotes] = useState("");
+  const headers = authHeaders(token);
+  const release = useMutation({
+    mutationFn: async () => (await api.post<ContractDetail>(`${path}/retention-release`, { notes: releaseNotes.trim() }, { headers })).data,
+    onSuccess: (x) => { setReleasing(false); setReleaseNotes(""); onSaved(x); },
+  });
+  const enter = useMutation({
+    mutationFn: async (form: FormData) => (await api.post<ContractDetail>(`${path}/invoices`, form, { headers })).data,
+    onSuccess: (x) => { setWriting(false); onSaved(x); },
+  });
+  const open = useMutation({
+    mutationFn: async (id: string) => {
+      window.location.assign((await api.get<{ url: string }>(`${path}/invoices/${id}/file`, { headers })).data.url);
+    },
+  });
+  const t = c.invoice_totals;
+  const inReview = c.invoices.some((i) => ["submitted", "on_hold"].includes(i.status));
+  const canBill = c.billing.some((l) => l.can_bill > 0);
+  return (
+    <Card flush title="Invoices"
+      description={c.vendor_link
+        ? "The vendor sends invoices from their contract link. Enter one here only if it came on paper or by email."
+        : "Enter the vendor's invoices here as they arrive."}
+      actions={c.can_edit && c.status === "executed" && (
+        <div className="btn-row">
+          {t.releasable > 0 && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={inReview}
+              title={inReview ? "An invoice is still in review" : undefined}
+              onClick={() => setReleasing(true)}>Release retention</button>
+          )}
+          <button type="button" className="btn btn-primary btn-sm" disabled={inReview || !canBill}
+            title={inReview ? "An invoice is still in review" : !canBill ? "Nothing can be billed right now" : undefined}
+            onClick={() => setWriting(true)}>Enter an invoice</button>
+        </div>
+      )}>
+      <div className="padded">
+        {c.can_edit && c.status === "executed" && (inReview || !canBill) && (
+          <p className="field-hint">{inReview
+            ? "A new invoice or retention release can be entered once the one in review is decided."
+            : "Nothing can be billed right now: every line is billed, or waits for a milestone to be marked done."}</p>
+        )}
+        <dl className="details">
+          <Detail label="Billed" value={`${money(t.billed)} of ${money(c.amount)}`} />
+          <Detail label="Retention held" value={money(t.retention_held)} />
+          <Detail label="Paid" value={money(t.paid)} />
+          <Detail label="Left to bill" value={money(Math.max(c.amount - t.billed, 0))} />
+        </dl>
+      </div>
+      {writing && (
+        <SidePanel open wide onOpenChange={(next) => { if (!next) setWriting(false); }} title={`Enter an invoice · ${c.contract_number}`}
+          description={`For ${c.vendor_name}, when their invoice came on paper or by email.`}>
+          <InvoiceForm billing={c.billing} currency={c.currency} retentionRate={c.retention_rate} pending={enter.isPending}
+            error={enter.isError ? getApiError(enter.error) : null} onSubmit={(form) => enter.mutate(form)}
+            onCancel={() => setWriting(false)} submitLabel="Save invoice" />
+        </SidePanel>
+      )}
+      {releasing && (
+        <SidePanel open center onOpenChange={(next) => { if (!next) setReleasing(false); }} title={`Release retention · ${c.contract_number}`}
+          description="When the work is finished. It releases all the retention held on approved invoices, goes for approval, then appears in Payments.">
+          <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); release.mutate(); }}>
+            <dl className="details">
+              <Detail label="Vendor" value={c.vendor_name} />
+              <Detail label="To release" value={<strong>{money(t.releasable)}</strong>} />
+            </dl>
+            <label className="field">
+              <span className="field-label">Notes (optional)</span>
+              <textarea className="input textarea" rows={2} maxLength={2000} value={releaseNotes} placeholder="For example, work complete and accepted"
+                onChange={(e) => setReleaseNotes(e.target.value)} />
+            </label>
+            {release.isError && <Notice>{getApiError(release.error)}</Notice>}
+            <div className="btn-row">
+              <button type="submit" className="btn btn-primary" disabled={release.isPending}>
+                {release.isPending ? <><Spinner />Sending…</> : "Send for approval"}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setReleasing(false)}>Cancel</button>
+            </div>
+          </form>
+        </SidePanel>
+      )}
+      <InvoiceTable invoices={c.invoices} currency={c.currency} team opening={open.isPending} onOpen={(id) => open.mutate(id)} />
+      {open.isError && <div className="padded"><Notice>{getApiError(open.error)}</Notice></div>}
+    </Card>
+  );
+}
+
+function MilestonePanel({ c, milestone, path, token, onClose, onSaved }: {
+  c: ContractDetail; milestone: ContractMilestone | null; path: string; token: string;
+  onClose: () => void; onSaved: (c: ContractDetail) => void;
+}) {
+  const lines = c.lines.filter((l) => l.amount > 0);
+  const [f, setF] = useState({ line_id: milestone?.line_id ?? lines[0]?.line_id ?? "", name: milestone?.name ?? "",
+    due_date: milestone?.due_date ?? "", amount: milestone ? String(milestone.amount) : "" });
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = { line_id: f.line_id, name: f.name.trim(), due_date: f.due_date || null, amount: f.amount };
+      const headers = authHeaders(token);
+      return (milestone
+        ? await api.put<ContractDetail>(`${path}/milestones/${milestone.id}`, body, { headers })
+        : await api.post<ContractDetail>(`${path}/milestones`, body, { headers })).data;
+    },
+    onSuccess: onSaved,
+  });
+  const line = lines.find((l) => l.line_id === f.line_id);
+  const others = c.milestones.filter((m) => m.line_id === f.line_id && m.id !== milestone?.id).reduce((s, m) => s + m.amount, 0);
+  return (
+    <SidePanel open onOpenChange={(next) => { if (!next) onClose(); }} title={milestone ? "Edit milestone" : "Add milestone"}
+      description="A payable step of one line. The line's milestones together can't be more than the line.">
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
+        <SelectField label="Line" value={f.line_id} onChange={(e) => setF({ ...f, line_id: e.target.value })}>
+          {lines.map((l) => <option key={l.line_id} value={l.line_id}>{l.label}</option>)}
+        </SelectField>
+        <Field label="Name" value={f.name} maxLength={200} required placeholder="Rough-in complete" onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <div className="form-grid">
+          <Field label="Amount" type="number" min="0.01" step="0.01" required value={f.amount}
+            hint={line ? `Up to ${formatMoney(line.amount - others, c.currency)} left on this line` : undefined}
+            onChange={(e) => setF({ ...f, amount: e.target.value })} />
+          <Field label="Due date (optional)" type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} />
+        </div>
+        {save.isError && <Notice>{getApiError(save.error)}</Notice>}
+        <div className="btn-row">
+          <button type="submit" className="btn btn-primary" disabled={save.isPending || !f.name.trim() || !f.amount}>
+            {save.isPending ? <><Spinner />Saving…</> : "Save"}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </SidePanel>
   );
 }

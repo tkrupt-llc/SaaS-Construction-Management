@@ -83,6 +83,7 @@ export function ProjectBudgetTab({ project, organization, token }: {
                 {submit.isPending ? <><Spinner />Submitting…</> : "Submit for approval"}
               </button>
             )}
+            {editable && totals.budget <= 0 && <span className="field-hint">Add amounts to submit</span>}
           </span>
         )}>
         {submit.isError && <div className="padded"><Notice>{getApiError(submit.error)}</Notice></div>}
@@ -129,10 +130,11 @@ function BudgetTable({ lines, totals, money, open }: {
     }
     return [...found.entries()];
   }, [lines]);
-  const cells = (budget: number, committed: number, paid: number, forecast: number, remaining: number, variance: number) => (
+  const cells = (budget: number, committed: number, approved: number, paid: number, forecast: number, remaining: number, variance: number) => (
     <>
       <td className="num">{money(budget)}</td>
       <td className="num">{money(committed)}</td>
+      <td className="num">{money(approved)}</td>
       <td className="num">{money(paid)}</td>
       <td className="num">{money(forecast)}</td>
       <td className="num">{money(remaining)}</td>
@@ -140,7 +142,7 @@ function BudgetTable({ lines, totals, money, open }: {
     </>
   );
   const row = (rows: BudgetLine[]) => cells(sum(rows, (l) => l.revised_amount), sum(rows, (l) => l.committed_cost),
-    sum(rows, (l) => l.paid_cost), sum(rows, (l) => l.forecast_at_completion), sum(rows, (l) => l.uncommitted_budget),
+    sum(rows, (l) => l.approved_cost), sum(rows, (l) => l.paid_cost), sum(rows, (l) => l.forecast_at_completion), sum(rows, (l) => l.uncommitted_budget),
     sum(rows, (l) => l.forecast_variance));
 
   return (
@@ -148,7 +150,8 @@ function BudgetTable({ lines, totals, money, open }: {
       <table className="table budget-table">
         <thead>
           <tr>
-            <th>Cost code</th><th className="num">Budget</th><th className="num">Committed</th><th className="num">Paid</th>
+            <th>Cost code</th><th className="num">Budget</th><th className="num">Committed</th>
+            <th className="num" title="Approved vendor invoices, before retention and tax">Approved</th><th className="num">Paid</th>
             <th className="num">Forecast</th><th className="num">Remaining</th><th className="num">Variance</th>
           </tr>
         </thead>
@@ -160,7 +163,7 @@ function BudgetTable({ lines, totals, money, open }: {
         <tfoot>
           <tr className="budget-total">
             <td>Project total</td>
-            {cells(totals.budget, totals.committed, totals.paid, totals.forecast, totals.remaining, totals.variance)}
+            {cells(totals.budget, totals.committed, totals.approved, totals.paid, totals.forecast, totals.remaining, totals.variance)}
           </tr>
         </tfoot>
       </table>

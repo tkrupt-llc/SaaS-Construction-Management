@@ -1,7 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, getApiError, type ContractType } from "../lib/api";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, getApiError, type BillingLine, type ContractInvoice, type ContractType, type InvoiceTotals } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
 import { CenteredScreen, Detail, Notice, Spinner } from "../components/ui";
+import { InvoiceForm, InvoiceTable } from "../components/Invoices";
+import { SidePanel } from "../components/SidePanel";
 
 type LinkFile = { id: string; file_name: string; file_size: number };
 type VendorContract = {
@@ -11,8 +14,10 @@ type VendorContract = {
   warranty_months: number | null; delay_penalty_per_day: number | null;
   start_date: string | null; end_date: string | null; signed_at: string | null;
   lines: { line_id: string; label: string; amount: number }[];
+  milestones: { id: string; line_label: string; name: string; due_date: string | null; amount: number; done_at: string | null }[];
   files: LinkFile[]; package_files: LinkFile[];
   change_orders: { code: string; title: string; description: string | null; amount: number; decided_at: string | null }[];
+  billing: BillingLine[]; invoices: ContractInvoice[]; invoice_totals: InvoiceTotals; can_invoice: boolean;
 };
 
 const TYPE: Record<ContractType, string> = { subcontract: "Subcontract", purchase_order: "Purchase order" };
@@ -29,6 +34,20 @@ export function VendorContractPage({ token }: { token: string }) {
   const open = useMutation({
     mutationFn: async (id: string) => {
       window.location.assign((await api.post<{ url: string }>(`/vendor-contracts/files/${id}`, { token })).data.url);
+    },
+  });
+  const queryClient = useQueryClient();
+  const [writing, setWriting] = useState(false);
+  const submit = useMutation({
+    mutationFn: async (form: FormData) => {
+      form.append("token", token);
+      return (await api.post<VendorContract>("/vendor-contracts/invoices", form)).data;
+    },
+    onSuccess: (next) => { queryClient.setQueryData(["vendor-contract", token], next); setWriting(false); },
+  });
+  const openInvoice = useMutation({
+    mutationFn: async (id: string) => {
+      window.location.assign((await api.post<{ url: string }>(`/vendor-contracts/invoices/${id}/file`, { token })).data.url);
     },
   });
   const c = query.data;
@@ -80,6 +99,28 @@ export function VendorContractPage({ token }: { token: string }) {
           </table>
         </div>
 
+        {c.milestones.length > 0 && (
+          <>
+            <h3>Milestones</h3>
+            <p className="field-hint">A milestone can be invoiced once {c.organization_name} marks it done.</p>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Milestone</th><th>Due</th><th className="num">Amount</th><th>Status</th></tr></thead>
+                <tbody>
+                  {c.milestones.map((m) => (
+                    <tr key={m.id}>
+                      <td>{m.name}<span className="cell-sub">{m.line_label}</span></td>
+                      <td>{day(m.due_date)}</td>
+                      <td className="num">{money(m.amount)}</td>
+                      <td>{m.done_at ? `Done ${day(m.done_at)}` : "Not done"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
         {c.change_orders.length > 0 && (
           <>
             <h3>Approved changes</h3>
@@ -99,7 +140,29 @@ export function VendorContractPage({ token }: { token: string }) {
         {c.files.length === 0 ? <p className="field-hint">No files.</p> : files(c.files)}
         {c.package_files.length > 0 && <><h3>Drawings and bid files</h3>{files(c.package_files)}</>}
         {open.isError && <Notice>{getApiError(open.error)}</Notice>}
-        <p className="field-hint">Invoices and payments will show here too. Questions? Contact {c.organization_name}.</p>
+
+        <h3>Invoices</h3>
+        <dl className="details">
+          <Detail label="Billed so far" value={`${money(c.invoice_totals.billed)} of ${money(c.amount)}`} />
+          {c.invoice_totals.retention_held > 0 && <Detail label="Retention held" value={money(c.invoice_totals.retention_held)} />}
+          <Detail label="Paid" value={money(c.invoice_totals.paid)} />
+        </dl>
+        <InvoiceTable invoices={c.invoices} currency={c.currency} opening={openInvoice.isPending} onOpen={(id) => openInvoice.mutate(id)} />
+        {openInvoice.isError && <Notice>{getApiError(openInvoice.error)}</Notice>}
+        {writing && (
+          <SidePanel open wide onOpenChange={(next) => { if (!next) setWriting(false); }} title={`New invoice · ${c.contract_number}`}
+            description={`To ${c.organization_name}. It is reviewed before payment.`}>
+            <InvoiceForm billing={c.billing} currency={c.currency} retentionRate={c.retention_rate} pending={submit.isPending}
+              error={submit.isError ? getApiError(submit.error) : null} onSubmit={(form) => submit.mutate(form)}
+              onCancel={() => setWriting(false)} submitLabel="Send invoice" />
+          </SidePanel>
+        )}
+        {c.can_invoice ? (
+          c.billing.some((l) => l.can_bill > 0)
+            ? <div><button type="button" className="btn btn-primary" onClick={() => setWriting(true)}>New invoice</button></div>
+            : <p className="field-hint">Nothing can be invoiced right now. Milestones can be invoiced once {c.organization_name} marks them done.</p>
+        ) : <p className="field-hint">Your last invoice is still being reviewed. You can send the next one once it is decided.</p>}
+        <p className="field-hint">Questions? Contact {c.organization_name}.</p>
       </div>
     </CenteredScreen>
   );

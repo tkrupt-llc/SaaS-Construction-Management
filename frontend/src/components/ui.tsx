@@ -4,7 +4,7 @@ import { initials } from "../lib/format";
 export type IconName =
   | "home" | "building" | "users" | "check" | "copy" | "logout"
   | "chevrons" | "info" | "alert" | "arrowRight" | "mail" | "file" | "layers" | "shield" | "plus" | "minus" | "lock"
-  | "search" | "x" | "columns" | "download" | "inbox" | "bell" | "folder";
+  | "search" | "x" | "columns" | "download" | "inbox" | "bell" | "folder" | "card";
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></>,
@@ -30,6 +30,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   bell: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
+  card: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h3" /></>,
   inbox: <><path d="M3 13h5l1.5 3h5L16 13h5" /><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z" /></>,
 };
 

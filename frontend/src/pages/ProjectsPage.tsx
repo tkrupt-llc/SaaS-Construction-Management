@@ -10,6 +10,7 @@ import { DataGrid, type GridColumn } from "../components/DataGrid";
 import { SidePanel } from "../components/SidePanel";
 import { ProjectPage } from "./ProjectPage";
 import type { Intent } from "./Workspace";
+import { useSegment } from "../lib/route";
 
 export const PROJECT_STATUS: Record<ProjectStatus, { label: string; tone: ChipTone }> = {
   planning: { label: "Planning", tone: "grey" },
@@ -74,8 +75,8 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   organization: Organization; token: string; can: (permission: string) => boolean;
   intent: Intent | null; onIntentHandled: () => void;
 }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [packageId, setPackageId] = useState<string | undefined>(undefined);
+  const [openPart, setOpenId] = useSegment(1);
+  const openId = openPart ?? null;
   const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState<ProjectStatus | "">("");
   const [type, setType] = useState("");
@@ -87,8 +88,6 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   // Opened from the command bar.
   useEffect(() => {
     if (!intent) return;
-    if (intent.kind === "project") { setOpenId(intent.id); setPackageId(undefined); }
-    if (intent.kind === "bid_package") { setOpenId(intent.projectId); setPackageId(intent.packageId); }
     if (intent.kind === "new_project" && canCreate) setCreating(true);
     onIntentHandled();
   }, [intent, onIntentHandled, canCreate]);
@@ -113,8 +112,8 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   ], []);
 
   if (openId) {
-    return <ProjectPage key={`${openId}:${packageId ?? ""}`} organization={organization} token={token} projectId={openId} can={can}
-      packageId={packageId} onBack={() => { setOpenId(null); setPackageId(undefined); }} />;
+    return <ProjectPage key={openId} organization={organization} token={token} projectId={openId} can={can}
+      onBack={() => setOpenId(null)} />;
   }
 
   return (

@@ -17,19 +17,19 @@ import { ProjectCostCodesTab } from "./ProjectCostCodesTab";
 import { ProjectScheduleTab } from "./ProjectScheduleTab";
 import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
+import { navigate, useSegment } from "../lib/route";
 
 type Tab = "overview" | "phases" | "budget" | "bids" | "contracts" | "documents" | "schedule" | "team" | "settings";
 
 /** One project: its details, work phases, budget, bids, team and settings. */
-export function ProjectPage({ organization, token, projectId, can, onBack, packageId }: {
+const TABS: Tab[] = ["overview", "phases", "budget", "bids", "contracts", "documents", "schedule", "team", "settings"];
+
+export function ProjectPage({ organization, token, projectId, can, onBack }: {
   organization: Organization; token: string; projectId: string; can: (permission: string) => boolean; onBack: () => void;
-  /** Open the Bids tab on this package. */
-  packageId?: string;
 }) {
   const query = useProject(token, organization.id, projectId);
-  const [tab, setTab] = useState<Tab>(packageId ? "bids" : "overview");
-  // A contract opened from its bid package.
-  const [contractId, setContractId] = useState<string | undefined>();
+  const [tabPart, setTab] = useSegment(2);
+  const tab: Tab = TABS.includes(tabPart as Tab) ? tabPart as Tab : "overview";
   const queryClient = useQueryClient();
   const project = query.data;
   const refresh = (updated?: ProjectDetail) => {
@@ -83,7 +83,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack, packa
       <div className="tabs" role="tablist" aria-label="Project">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-            className={`tab${tab === t.id ? " active" : ""}`} onClick={() => { setContractId(undefined); setTab(t.id); }}>{t.label}</button>
+            className={`tab${tab === t.id ? " active" : ""}`} onClick={() => setTab(t.id === "overview" ? null : t.id)}>{t.label}</button>
         ))}
       </div>
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
@@ -94,10 +94,9 @@ export function ProjectPage({ organization, token, projectId, can, onBack, packa
         </div>
       )}
       {tab === "budget" && <ProjectBudgetTab project={project} organization={organization} token={token} />}
-      {tab === "bids" && <ProjectBidsTab project={project} organization={organization} token={token} initialPackageId={packageId}
-        onOpenContract={(id) => { setContractId(id); setTab("contracts"); }} />}
-      {tab === "contracts" && <ProjectContractsTab key={contractId ?? "list"} project={project} organization={organization} token={token}
-        initialContractId={contractId} />}
+      {tab === "bids" && <ProjectBidsTab project={project} organization={organization} token={token}
+        onOpenContract={(id) => navigate(`/projects/${projectId}/contracts/${id}`)} />}
+      {tab === "contracts" && <ProjectContractsTab project={project} organization={organization} token={token} />}
       {tab === "documents" && <ProjectDocumentsTab project={project} organization={organization} token={token} />}
       {tab === "schedule" && <ProjectScheduleTab project={project} organizationId={organization.id} token={token} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}

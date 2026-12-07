@@ -1,13 +1,15 @@
-import type { ApprovalSubject as Subject } from "../lib/api";
+import { useMutation } from "@tanstack/react-query";
+import { api, authHeaders, getApiError, type ApprovalSubject as Subject } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
-import { Detail } from "../components/ui";
+import { Detail, Notice } from "../components/ui";
 
 type Line = NonNullable<Subject["budget_change"]>["to"];
 const SOURCE = { client_instruction: "Client instruction", variation: "Variation", site_change: "Site change" };
 const day = (value: string | null) => (value ? formatDate(`${value}T12:00:00`) : "—");
 
 /** What the request is about, so the approver can decide without opening the project. */
-export function ApprovalSubject({ subject, currency }: { subject: Subject; currency: string }) {
+export function ApprovalSubject({ subject, currency, token, runId }: { subject: Subject; currency: string; token?: string; runId?: string }) {
+  if (subject.invoice) return <InvoiceSubject subject={subject} invoice={subject.invoice} currency={currency} token={token} runId={runId} />;
   const money = (amount: number) => formatMoney(amount, currency);
   const { budget_change: change, budget, schedule, award, change_order: co } = subject;
   const line = (l: Line, sign: string) => (
@@ -138,6 +140,58 @@ export function ApprovalSubject({ subject, currency }: { subject: Subject; curre
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Phase 9, task 4: what the approver checks on an invoice: the bill, the PDF and what each line allows. */
+function InvoiceSubject({ subject, invoice: i, currency, token, runId }: {
+  subject: Subject; invoice: NonNullable<Subject["invoice"]>; currency: string; token?: string; runId?: string;
+}) {
+  const money = (amount: number) => formatMoney(amount, currency);
+  const release = i.invoice_type === "retention_release";
+  const open = useMutation({
+    mutationFn: async () => {
+      const url = runId ? `/approvals/requests/${runId}/invoice-file` : `/projects/${i.project_id}/contracts/${i.contract_id}/invoices/${i.invoice_id}/file`;
+      window.location.assign((await api.get<{ url: string }>(url, { headers: token ? authHeaders(token) : {} })).data.url);
+    },
+  });
+  return (
+    <div>
+      <h3 className="panel-section-title">Details</h3>
+      <dl className="details">
+        {subject.project_name && <Detail label="Project" value={subject.project_name} />}
+        <Detail label="Vendor" value={i.vendor_name} />
+        <Detail label="Contract" value={`${i.contract_number}${i.contract_title ? ` · ${i.contract_title}` : ""} · ${money(i.contract_amount)}`} />
+        <Detail label={release ? "Request" : "Invoice"} value={<>{i.invoice_number} <span className="cell-sub">{i.code} · {i.from} · dated {day(i.invoice_date)}</span></>} />
+        {!release && <Detail label="Invoice PDF" value={i.file_name
+          ? <button type="button" className="row-link" disabled={open.isPending || !token} onClick={() => open.mutate()}>{i.file_name}</button>
+          : "None"} />}
+        {release
+          ? <Detail label="Retention to release" value={money(i.gross)} />
+          : <Detail label="Work billed" value={money(i.gross)} />}
+        {i.retention > 0 && <Detail label={`Retention held${i.retention_rate ? ` (${i.retention_rate}%)` : ""}`} value={`−${money(i.retention)}`} />}
+        {i.tax > 0 && <Detail label="Tax" value={money(i.tax)} />}
+        <Detail label="To be paid" value={<strong>{money(i.payable)}</strong>} />
+        {i.due_date && <Detail label="Due" value={day(i.due_date)} />}
+        <Detail label={release ? "Billed and approved" : "Approved before"} value={`${money(i.billed_before)} of ${money(i.contract_amount)}`} />
+        {i.notes && <Detail label={release ? "Notes" : "Vendor notes"} value={<span className="pre-line">{i.notes}</span>} />}
+      </dl>
+      {open.isError && <Notice>{getApiError(open.error)}</Notice>}
+      {i.lines.length > 0 && <div className="table-wrap subject-table">
+        <table className="table">
+          <thead><tr><th>Line</th><th className="num">On contract</th><th className="num">Billable now</th><th className="num">This invoice</th></tr></thead>
+          <tbody>
+            {i.lines.map((l) => (
+              <tr key={l.label}>
+                <td>{l.label}{l.has_milestones && <span className="cell-sub">Billable as milestones are done</span>}</td>
+                <td className="num">{money(l.line_amount)}</td><td className="num">{money(l.billable)}</td>
+                <td className="num">{money(l.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { DataGrid, type GridColumn } from "../components/DataGrid";
 import { SidePanel } from "../components/SidePanel";
 import { ApprovalSubject } from "./ApprovalSubject";
 import type { Intent } from "./Workspace";
+import { useSegment } from "../lib/route";
 
 /** What each optional action is called on buttons and in the rules. */
 export const ACTION_LABELS: Record<ApprovalAction, string> = {
@@ -67,7 +68,8 @@ export function ApprovalsPage({ organization, token, canManage, intent, onIntent
   organization: Organization; token: string; canManage: boolean; intent: Intent | null; onIntentHandled: () => void;
 }) {
   const [list, setList] = useState<List>("inbox");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openPart, setOpenId] = useSegment(1);
+  const openId = openPart ?? null;
   // Opened from a notification: show that request.
   useEffect(() => {
     if (intent?.kind !== "request") return;
@@ -149,7 +151,7 @@ function RequestPanel({ id, organization, token, onClose }: {
   };
 
   return (
-    <SidePanel open={!!id} onOpenChange={(next) => { if (!next) onClose(); }}
+    <SidePanel open={!!id} wide onOpenChange={(next) => { if (!next) onClose(); }}
       title={request?.title ?? "Request"}
       description={request ? `${request.process_label} · submitted by ${request.submitted_by_name} on ${formatDate(request.submitted_at)}` : undefined}>
       {query.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
@@ -169,7 +171,7 @@ function RequestPanel({ id, organization, token, onClose }: {
             )}
           </div>
 
-          <ApprovalSubject subject={request.subject} currency={organization.currency} />
+          <ApprovalSubject subject={request.subject} currency={organization.currency} token={token} runId={request.id} />
 
           <ol className="approval-steps">
             {request.steps.map((step) => (

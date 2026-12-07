@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getApiError, type BidAddendum, type BidContent, type BidQuestion } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { CenteredScreen, Detail, Field, Notice, Spinner } from "../components/ui";
+import { confirmAction } from "../components/Confirm";
 
 type BidFile = { id: string; file_name: string; file_size: number; addendum_number?: string | null };
 type VendorBid = {
@@ -136,10 +137,10 @@ function BidForm({ bid, token, onCancel, onDone }: {
     },
     onSuccess: onDone,
   });
-  const send = () => {
+  const send = async () => {
     const unpriced = byLine ? lines.length - filled.length : 0;
     const warning = unpriced ? `${unpriced} line${unpriced === 1 ? " has" : "s have"} no price. ` : "";
-    if (window.confirm(`${warning}Submit your bid of ${formatMoney(total, bid.currency)}?`)) submit.mutate();
+    if (await confirmAction(`Submit your bid of ${formatMoney(total, bid.currency)}?`, { detail: warning || undefined, confirm: "Submit bid" })) submit.mutate();
   };
 
   return (

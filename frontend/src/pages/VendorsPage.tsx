@@ -6,6 +6,7 @@ import { useTrades, useVendors } from "../lib/queries";
 import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, PageHeader, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
 import { BID_STATUS } from "./bidStatus";
+import { confirmAction } from "../components/Confirm";
 
 const day = (iso: string) => formatDate(`${iso}T12:00:00`);
 
@@ -166,7 +167,7 @@ function VendorPanel({ open, vendor, organizationId, token, onClose }: {
   const options = (trades.data ?? []).filter((t) => t.is_active || picked.includes(t.id));
 
   return (
-    <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={vendor ? vendor.company_name : "New vendor"}
+    <SidePanel wide open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={vendor ? vendor.company_name : "New vendor"}
       footer={(
         <>
           <span className="grid-spacer" />
@@ -301,7 +302,7 @@ function VendorDocuments({ vendorId, token }: { vendorId: string; token: string 
               <span className="cell-sub">{TYPES[d.document_type] ?? d.document_type} · {Math.max(1, Math.round(d.file_size / 1024))} KB · {formatDate(d.uploaded_at)}</span>
             </div>
             <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-              onClick={() => { if (window.confirm(`Remove ${d.file_name}?`)) remove.mutate(d.id); }}>Remove</button>
+              onClick={async () => { if (await confirmAction(`Remove ${d.file_name}?`, { confirm: "Remove", danger: true })) remove.mutate(d.id); }}>Remove</button>
           </li>
         ))}
       </ul>

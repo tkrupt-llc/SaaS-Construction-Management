@@ -33,11 +33,13 @@ export function ProjectBudgetSnapshots({ project, organizationId, token, canEdit
 
   return (
     <Card flush title="Snapshots" description="Save the budget as it is now, for example before sending it to a lender, and compare it later."
-      actions={canEdit && !adding && (
+      actions={canEdit && (
         <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Save snapshot</button>
       )}>
       {adding && (
-        <form className="padded snapshot-form" onSubmit={(event: FormEvent) => { event.preventDefault(); take.mutate(); }}>
+        <SidePanel open center onOpenChange={(next) => { if (!next) setAdding(false); }} title="Save snapshot"
+          description="Save the budget as it is now, to compare later.">
+        <form className="stack" onSubmit={(event: FormEvent) => { event.preventDefault(); take.mutate(); }}>
           <Field label="Snapshot name" value={name} maxLength={120} placeholder="e.g. Lender submission, March" autoFocus
             onChange={(e) => setName(e.target.value)} />
           <div className="btn-row">
@@ -48,10 +50,11 @@ export function ProjectBudgetSnapshots({ project, organizationId, token, canEdit
           </div>
           {take.isError && <Notice>{getApiError(take.error)}</Notice>}
         </form>
+        </SidePanel>
       )}
       {query.isLoading && <div className="padded inline-loading"><Spinner />Loading…</div>}
       {query.isError && <div className="padded"><Notice>{getApiError(query.error)}</Notice></div>}
-      {query.isSuccess && rows.length === 0 && !adding && <EmptyState title="No snapshots yet" description="Saved snapshots appear here." />}
+      {query.isSuccess && rows.length === 0 && <EmptyState title="No snapshots yet" description="Saved snapshots appear here." />}
       {rows.length > 0 && (
         <div className="table-wrap">
           <table className="table">
@@ -97,7 +100,7 @@ function ComparePanel({ snapshotId, project, token, lines, totals, money, onClos
   const signed = (amount: number) => (amount === 0 ? "—" : `${amount > 0 ? "+" : ""}${money(amount)}`);
 
   return (
-    <SidePanel open={!!snapshotId} onOpenChange={(next) => { if (!next) onClose(); }} title={snap ? `Compare: ${snap.name}` : "Compare"}
+    <SidePanel wide open={!!snapshotId} onOpenChange={(next) => { if (!next) onClose(); }} title={snap ? `Compare: ${snap.name}` : "Compare"}
       description={snap ? `Saved ${formatDateTime(snap.created_at)} by ${snap.created_by_name}, compared with the budget now.` : undefined}
       footer={<button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>}>
       {query.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}

@@ -174,6 +174,8 @@ function ItemPanel({ open, item, parentId, items, project, organizationId, token
             <button type="button" className="btn btn-ghost chain-add" disabled={item.level >= 4}
               onClick={() => onAddChild(item.id)}><Icon name="plus" size={16} />Add sub-item</button>
           )}
+          {item && deleteBlocked && <p className="field-hint">Can't delete: {deleteBlocked.toLowerCase()}.</p>}
+          {item && item.level >= 4 && <p className="field-hint">Items go four levels deep, so this one can't have sub-items.</p>}
           {(save.error ?? remove.error) && <Notice>{getApiError(save.error ?? remove.error)}</Notice>}
         </fieldset>
       </form>

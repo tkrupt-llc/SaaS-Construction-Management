@@ -163,6 +163,42 @@ def render(template: str, values: dict, override: dict | None = None) -> Rendere
              f"It has {files} new file{'' if files == 1 else 's'}." if files else "",
              f"Please take it into account in your bid. Bids are due by {v.get('deadline', '')}."],
             ("View the bid package", v["accept_url"]))
+    if template == "invoice_received":
+        return _build(
+            f"Invoice {v.get('invoice_number', '')} from {v.get('vendor_name', '')}",
+            [f"{v.get('vendor_name', '')} sent invoice {v.get('invoice_number', '')} for {amount} "
+             f"against {v.get('contract_number', '')} on {v.get('project_name', '')}.",
+             "Open the contract's Invoices tab to review it."],
+            ("Open the app", v["request_url"]) if v.get("request_url") else None)
+    if template == "invoice_decided":
+        outcome = values.get("outcome")
+        who = v.get("organization_name", "")
+        head = {"approved_for_payment": "approved", "rejected": "rejected", "revision_requested": "returned for changes"}.get(outcome, "decided")
+        body = {
+            "approved_for_payment": f"{who} approved it for payment of {amount}"
+                                    + (f", due by {v.get('due_date')}." if v.get("due_date") else "."),
+            "rejected": f"{who} rejected it. Reason: {v.get('reason', '')}",
+            "revision_requested": f"{who} asked for changes: {v.get('reason', '')} "
+                                  "Send a corrected invoice from your contract link; it replaces this one.",
+        }.get(outcome, "")
+        return _build(
+            f"Invoice {v.get('invoice_number', '')} {head}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"Your invoice {v.get('invoice_number', '')} on {v.get('contract_number', '')} for {v.get('project_name', '')}:",
+             body,
+             "Open your contract link from the earlier email to see your invoices."], None)
+    if template == "payment_made":
+        remaining = Decimal(str(values.get("remaining") or 0))
+        left = (f"{_amount({'amount': remaining, 'currency': values.get('currency')})} is still to be paid on it."
+                if remaining > 0 else "It is now paid in full.")
+        return _build(
+            f"Payment sent for invoice {v.get('invoice_number', '')}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{v.get('organization_name', '')} paid {amount} on {v.get('payment_date', '')} for your invoice "
+             f"{v.get('invoice_number', '')} on {v.get('contract_number', '')} ({v.get('project_name', '')}). "
+             f"Reference: {v.get('reference', '')}.",
+             left,
+             "Open your contract link from the earlier email to see your invoices and payments."], None)
     if template == "contract_link":
         link = f"{v.get('request_url', '')}/?contract#{values.get('contract_token', '')}"
         return _build(

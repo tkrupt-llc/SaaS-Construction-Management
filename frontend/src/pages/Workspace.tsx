@@ -24,10 +24,12 @@ import { TradesPage } from "./TradesPage";
 import { VendorsPage } from "./VendorsPage";
 import { BidsPage } from "./BidsPage";
 import { TemplatesPage } from "./TemplatesPage";
+import { PaymentsPage } from "./PaymentsPage";
 import { SecurityPage } from "./SecurityPage";
 import { TeamPage } from "./TeamPage";
+import { navigate, useSegment } from "../lib/route";
 
-export type Section = "overview" | "approvals" | "projects" | "bids" | "vendors" | "templates" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
+export type Section = "overview" | "approvals" | "projects" | "bids" | "vendors" | "payments" | "templates" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
 export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string }
@@ -35,11 +37,12 @@ export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kin
   | { kind: "bid_package"; projectId: string; packageId: string };
 
 const PAGES: Record<Section, { label: string; icon: IconName }> = {
-  overview: { label: "Overview", icon: "home" },
+  overview: { label: "Home", icon: "home" },
   approvals: { label: "Approvals", icon: "inbox" },
   projects: { label: "Projects", icon: "folder" },
   bids: { label: "Bids", icon: "file" },
   vendors: { label: "Vendors", icon: "users" },
+  payments: { label: "Payments", icon: "card" },
   templates: { label: "Templates", icon: "layers" },
   organization: { label: "Organization", icon: "building" },
   team: { label: "Team", icon: "users" },
@@ -63,6 +66,7 @@ const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
   { id: "projects", group: "Workspace" },
   { id: "bids", group: "Workspace" },
   { id: "vendors", group: "Workspace" },
+  { id: "payments", group: "Workspace", permission: "payments.manage" },
   { id: "templates", group: "Workspace", permission: "templates.manage" },
   { id: "organization", group: "Settings", permission: "organization.manage" },
   { id: "team", group: "Settings", permission: "members.view" },
@@ -78,7 +82,8 @@ const GROUP_OF = Object.fromEntries(NAV.map((item) => [item.id, item.group])) as
 export function Workspace({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const token = session.access_token;
   const queryClient = useQueryClient();
-  const [section, setSection] = useState<Section>("overview");
+  const [sectionPart] = useSegment(0);
+  const section = (sectionPart && sectionPart in PAGES ? sectionPart : "overview") as Section;
   const [intent, setIntent] = useState<Intent | null>(null);
   const [searching, setSearching] = useState(false);
   const organizationQuery = useQuery({
@@ -118,7 +123,14 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
   const visible = NAV.filter((item) => !item.permission || can(item.permission)).map((item) => item.id);
   // If access changes (e.g. your role was edited), fall back to the overview.
   const current: Section = section === "account" || visible.includes(section) ? section : "overview";
-  const go = (next: Section, nextIntent: Intent | null = null) => { setSection(next); setIntent(nextIntent); };
+  // Records with an address open by it; other intents (invite, new project) are passed on.
+  const go = (next: Section, nextIntent: Intent | null = null) => {
+    if (nextIntent?.kind === "request") return navigate(`/approvals/${nextIntent.id}`);
+    if (nextIntent?.kind === "project") return navigate(`/projects/${nextIntent.id}`);
+    if (nextIntent?.kind === "bid_package") return navigate(`/projects/${nextIntent.projectId}/bids/${nextIntent.packageId}`);
+    navigate(next === "overview" ? "/" : `/${next}`);
+    setIntent(nextIntent);
+  };
 
   return (
     <div className="app">
@@ -164,7 +176,8 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
         </header>
         <main className="page" key={organization.id}>
           {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")}
-            available={visible} onNavigate={go} />}
+            canPay={can("payments.manage")} available={visible} onNavigate={go}
+            onOpenRequest={(id) => go("approvals", { kind: "request", id })} />}
           {current === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
           {current === "team" && <TeamPage organization={organization} token={token} canInvite={can("members.invite")} canManageMembers={can("members.manage")}
             canManageApprovals={can("approvals.manage")}
@@ -180,6 +193,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             onOpen={(projectId, packageId) => go("projects", { kind: "bid_package", projectId, packageId })} />}
           {current === "vendors" && <VendorsPage organization={organization} token={token} canManage={can("vendors.manage")}
             onOpenPackage={(projectId, packageId) => go("projects", { kind: "bid_package", projectId, packageId })} />}
+          {current === "payments" && <PaymentsPage organization={organization} token={token} />}
           {current === "templates" && <TemplatesPage organization={organization} token={token} />}
           {current === "trades" && <TradesPage organization={organization} token={token} />}
           {current === "cost_codes" && <CostCodesPage organization={organization} token={token} />}

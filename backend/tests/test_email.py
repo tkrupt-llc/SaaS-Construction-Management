@@ -168,3 +168,11 @@ def test_a_failing_send_is_retried_then_given_up(service, org):
     row = service.table("email_log").select("status,retry_count,payload").eq("id", queued_id).execute().data[0]
     assert (row["status"], row["retry_count"]) == ("failed", 5)
     assert "accept_url" not in row["payload"]
+
+
+def test_approval_emails_link_to_their_request():
+    from app.email.worker import _link
+    run = "3f1c2d9e-0000-0000-0000-000000000001"
+    assert _link("https://app.test", {"reference_type": "approval_runs", "reference_id": run}) == f"https://app.test/approvals/{run}"
+    assert _link("https://app.test", {"reference_type": "contracts", "reference_id": run}) == "https://app.test"
+    assert _link("https://app.test", {}) == "https://app.test"

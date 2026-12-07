@@ -4,6 +4,7 @@ import { api, authHeaders, getApiError, type Organization, type ProjectDetail } 
 import { formatDateTime } from "../lib/format";
 import { Card, EmptyState, Field, Icon, Notice, SelectField, Spinner } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
+import { confirmAction } from "../components/Confirm";
 
 type Doc = {
   id: string; name: string; version: number; version_id: string; file_name: string; file_size: number;
@@ -84,7 +85,7 @@ export function ProjectDocumentsTab({ project, organization, token }: { project:
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPanel({ kind: "folder", folder: current })}>Rename folder</button>
                 {current.documents.length === 0 && (
                   <button type="button" className="btn btn-danger-ghost btn-sm" disabled={removeFolder.isPending}
-                    onClick={() => { if (window.confirm(`Delete the folder ${current.name}?`)) removeFolder.mutate(current); }}>Delete folder</button>
+                    onClick={async () => { if (await confirmAction(`Delete the folder ${current.name}?`, { confirm: "Delete folder", danger: true })) removeFolder.mutate(current); }}>Delete folder</button>
                 )}
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setPanel({ kind: "add" })}><Icon name="plus" size={14} />Upload</button>
               </>
@@ -116,7 +117,7 @@ export function ProjectDocumentsTab({ project, organization, token }: { project:
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPanel({ kind: "version", doc: d })}>New version</button>
                             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPanel({ kind: "edit", doc: d })}>Rename or move</button>
                             <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-                              onClick={() => { if (window.confirm(`Delete ${d.name} and all its versions?`)) remove.mutate(d); }}>Delete</button>
+                              onClick={async () => { if (await confirmAction(`Delete ${d.name}?`, { detail: "All its versions are deleted too.", confirm: "Delete", danger: true })) remove.mutate(d); }}>Delete</button>
                           </div>
                         )}
                       </td>

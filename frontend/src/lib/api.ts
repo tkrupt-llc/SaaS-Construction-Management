@@ -254,6 +254,13 @@ export type ApprovalSubject = {
     contract_amount: number; after: number | null; end_date: string | null;
     lines: { label: string; change: number; budget: number; on_contract: number; after: number | null }[];
   };
+  invoice?: {
+    invoice_id: string; project_id: string; contract_id: string; code: string; invoice_number: string; invoice_type: string;
+    invoice_date: string; due_date: string | null; vendor_name: string; contract_number: string; contract_title: string | null;
+    contract_amount: number; retention_rate: number | null; gross: number; retention: number; tax: number; payable: number;
+    file_name: string | null; notes: string | null; from: string; billed_before: number;
+    lines: { label: string; amount: number; line_amount: number; billable: number; has_milestones: boolean }[];
+  };
   schedule?: {
     start: string | null; end: string | null;
     tasks: { id: string; name: string; phase_name: string | null; start_date: string | null; end_date: string | null; baseline_end: string | null }[];
@@ -480,7 +487,7 @@ export type BudgetDetail = {
     currency: string | null;
   } | null;
   lines: BudgetLine[];
-  totals: { contingency_left: number; budget: number; committed: number; paid: number; forecast: number; remaining: number; variance: number } | null;
+  totals: { contingency_left: number; budget: number; committed: number; approved: number; paid: number; forecast: number; remaining: number; variance: number } | null;
   can_edit: boolean;
 };
 
@@ -622,6 +629,7 @@ export type ContractRow = {
   id: string; contract_number: string; contract_type: ContractType; status: ContractStatus; title: string | null;
   amount: number; currency: string; vendor_id: string; vendor_name: string; package_id: string | null;
   signed_at: string | null; created_at: string; signature_status?: SignatureStatus | null;
+  invoice_totals?: InvoiceTotals | null;
 };
 
 export type ContractLine = { line_id: string; label: string; budget: number; remaining: number; amount: number; bid: number | null };
@@ -636,6 +644,36 @@ export type ContractDetail = ContractRow & {
   original_amount: number; change_orders: ChangeOrder[];
   /** The vendor's live link to the signed contract, if one was sent. */
   vendor_link: { sent_at: string; opened_at: string | null; contact_name: string; email: string } | null;
+  milestones: ContractMilestone[];
+  /** What can be billed on each line: done milestones where it has any, else the line's amount. */
+  billable: Record<string, number>;
+  billing: BillingLine[];
+  invoices: ContractInvoice[];
+  invoice_totals: InvoiceTotals;
+};
+
+/** Phase 9, task 3: per contract line, what is billable, billed so far and what can be billed now. */
+export type BillingLine = {
+  line_id: string; label: string; amount: number; billable: number; has_milestones: boolean; billed: number; can_bill: number;
+};
+
+export type InvoiceStatus = "submitted" | "revision_requested" | "on_hold" | "approved_for_payment" | "rejected" | "cancelled"
+  | "partially_paid" | "paid";
+
+export type ContractInvoice = {
+  id: string; code: string; invoice_number: string; invoice_type: string; invoice_date: string; due_date: string | null;
+  status: InvoiceStatus; submitted_at: string; gross: number; retention: number; tax: number; payable: number; paid: number;
+  file_name: string | null; notes: string | null; rejection_reason: string | null;
+  lines: { line_id: string; label: string; amount: number }[];
+  entered_by?: string | null; submitted_by?: string | null;
+  run_id?: string | null; review?: { status: string; step: string | null } | null;
+};
+
+export type InvoiceTotals = { billed: number; retention_held: number; releasable: number; paid: number };
+
+export type ContractMilestone = {
+  id: string; line_id: string; line_label: string; name: string; due_date: string | null; amount: number;
+  done_at: string | null; done_by?: string | null;
 };
 
 export type SignatureStatus = "sent" | "delivered" | "signed" | "completed" | "declined" | "voided";

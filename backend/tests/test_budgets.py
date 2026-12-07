@@ -238,7 +238,7 @@ def test_figures_and_totals(service, org, pm):
     start(org, pm.client)
     body = add_lines(org, pm.client, [{"cost_code_id": codes[0], "original_amount": 1000.5},
                                       {"cost_code_id": codes[1], "original_amount": 500}]).json()
-    assert body["totals"] == {"budget": 1500.5, "committed": 0, "paid": 0, "forecast": 1500.5, "remaining": 1500.5,
+    assert body["totals"] == {"budget": 1500.5, "committed": 0, "approved": 0, "paid": 0, "forecast": 1500.5, "remaining": 1500.5,
                               "variance": 0, "contingency_left": 0}
     first = next(x for x in body["lines"] if x["cost_code_id"] == codes[0])
     for key, value in (("original_amount", 1000.5), ("revised_amount", 1000.5), ("committed_cost", 0), ("paid_cost", 0),

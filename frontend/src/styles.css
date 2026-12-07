@@ -736,3 +736,24 @@ code, .mono { font-family: var(--font-mono); }
 .folder-item span:nth-child(2) { flex: 1; }
 .folder-item:hover { background: var(--surface-muted, rgba(0, 0, 0, 0.04)); }
 .folder-item.active { background: var(--primary-soft, rgba(37, 99, 235, 0.1)); font-weight: 600; }
+.table td.indent { padding-left: 32px; }
+
+/* Phase 9, task 3: invoice lines */
+.input-num { width: 130px; text-align: right; }
+.field-error { display: block; color: var(--danger, #b42318); font-size: 12px; margin-top: 2px; }
+/* Forms that once opened inline: a centred pop-up; .sheet-wide for forms with a table. */
+.sheet.sheet-center {
+  top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  border-radius: 12px; box-shadow: 0 24px 48px rgba(16, 24, 40, .18); animation: pop-in .15s ease-out;
+}
+.sheet.sheet-wide { width: min(900px, calc(100vw - 32px)); }
+@keyframes pop-in { from { opacity: 0; transform: translate(-50%, -48%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+
+/* "Next:" banner on a contract: the text, then a button to where it's done. */
+.next-step { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* Confirm dialog: small, and above any open panel. */
+.sheet-overlay.confirm-overlay { z-index: 50; }
+.sheet.sheet-center.confirm { z-index: 51; width: min(420px, calc(100vw - 32px)); }
+.sheet.confirm .sheet-body { padding: 22px 20px 18px; }

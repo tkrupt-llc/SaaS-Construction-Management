@@ -10,6 +10,7 @@ from ..db import get_service_client
 from ..errors import db_error
 from ..permissions import require_member, require_permission, require_visible_project
 from ..schemas.approvals import ApprovalChainSave, ApprovalDecisionIn, ApprovalNoteIn, ReassignIn
+from .bids import _signed
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -294,6 +295,20 @@ def _request(ctx: Context, run_id: UUID) -> dict:
 @router.get("/requests/{run_id}")
 def get_request(run_id: UUID, ctx: Context = Depends(require_member)):
     return _request(ctx, run_id)
+
+
+@router.get("/requests/{run_id}/invoice-file")
+def request_invoice_file(run_id: UUID, ctx: Context = Depends(require_member)):
+    """The PDF of the invoice an approval request is about, for whoever can see the request,
+    including approvers who are not on the project."""
+    _request(ctx, run_id)  # 404 unless the caller may see the request
+    db = get_service_client()
+    run = db.table("approval_runs").select("process_key,subject_id").eq("id", str(run_id)).execute().data[0]
+    found = (db.table("invoices").select("invoice_file_path,invoice_file_name").eq("id", run["subject_id"])
+             .eq("organization_id", ctx.organization_id).execute().data) if run["process_key"] == "invoice" else []
+    if not found or not found[0]["invoice_file_path"]:
+        raise HTTPException(404, "File not found")
+    return _signed(found[0]["invoice_file_path"], found[0]["invoice_file_name"], "invoice-files")
 
 
 @router.post("/requests/{run_id}/decision")

@@ -220,7 +220,7 @@ function ChainEditor({ process, organization, token, canViewMembers, projectId, 
   const strayApprovers = steps.filter((s) => s.approver.startsWith("user:") && !knownUsers.has(s.approver));
 
   return (
-    <SidePanel open={!!process} onOpenChange={(next) => { if (!next) onClose(); }}
+    <SidePanel wide open={!!process} onOpenChange={(next) => { if (!next) onClose(); }}
       title={process ? `${process.label} approval steps` : ""}
       description={projectId
         ? "These steps apply to this project's requests only. Approve and reject are always available."

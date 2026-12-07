@@ -9,6 +9,8 @@ import { BidComparisonCard } from "./BidComparisonCard";
 import { CONTRACT_STATUS, PackageContract, useContracts } from "./ProjectContractsTab";
 import { BID_STATUS as STATUS } from "./bidStatus";
 import { ExpiryMark, average } from "./VendorsPage";
+import { useSegment } from "../lib/route";
+import { confirmAction, confirmDiscard } from "../components/Confirm";
 
 const opened = (p: BidPackage) => p.invitations.filter((i) => i.opened_at).length;
 
@@ -20,9 +22,29 @@ function toLocal(iso: string | null): string {
 }
 const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
 
+/** A deadline as a date and a time box. One datetime box reads as empty in Chrome when only the date is
+ *  picked, which saved packages with no deadline; the time starts at 5:00 PM, so a date is enough. */
+function DeadlineField({ label, value, hint, required, onChange }: {
+  label: string; value: string; hint: string; required?: boolean; onChange: (local: string) => void;
+}) {
+  const [date, time] = value ? value.split("T") : ["", ""];
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="btn-row">
+        <input className="input" type="date" aria-label={`${label} date`} required={required} value={date}
+          onChange={(e) => onChange(e.target.value ? `${e.target.value}T${time || "17:00"}` : "")} />
+        <input className="input" type="time" aria-label={`${label} time`} value={time || ""} disabled={!date}
+          onChange={(e) => onChange(`${date}T${e.target.value || "17:00"}`)} />
+      </div>
+      <span className="field-hint">{hint}</span>
+    </div>
+  );
+}
+
 /** Task 8.4: the project's bid packages. A package opens as its own page with tabs. */
-export function ProjectBidsTab({ project, organization, token, initialPackageId, onOpenContract }: {
-  project: ProjectDetail; organization: Organization; token: string; initialPackageId?: string;
+export function ProjectBidsTab({ project, organization, token, onOpenContract }: {
+  project: ProjectDetail; organization: Organization; token: string;
   onOpenContract: (contractId: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -31,7 +53,8 @@ export function ProjectBidsTab({ project, organization, token, initialPackageId,
     queryKey,
     queryFn: async () => (await api.get<ProjectBids>(`/projects/${project.id}/bids`, { headers: authHeaders(token) })).data,
   });
-  const [openId, setOpenId] = useState<string | null>(initialPackageId ?? null);
+  const [openPart, setOpenId] = useSegment(3);
+  const openId = openPart ?? null;
   const [creating, setCreating] = useState(false);
   const refresh = async () => {
     queryClient.invalidateQueries({ queryKey: ["trades", organization.id] });
@@ -81,7 +104,7 @@ export function ProjectBidsTab({ project, organization, token, initialPackageId,
           </div>
         )}
       {creating && (
-        <SidePanel open onOpenChange={(next) => { if (!next) setCreating(false); }} title="New bid package"
+        <SidePanel wide open onOpenChange={(next) => { if (!next) setCreating(false); }} title="New bid package"
           description="Save it as a draft, then add files and invite vendors.">
           <DraftForm bid={null} project={project} organization={organization} token={token} refresh={refresh}
             onCreated={(id) => { setCreating(false); setOpenId(id); }} onDirty={() => {}} />
@@ -104,7 +127,9 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
   const path = `/projects/${project.id}/bids`;
   const draft = bid.status === "draft";
   const live = bid.status === "open";
-  const [tab, setTab] = useState<PackageTab>(draft ? "details" : live ? "vendors" : "bids");
+  const [tabPart, setTab] = useSegment(4);
+  const tab: PackageTab = (["details", "vendors", "questions", "bids"] as const).find((t) => t === tabPart)
+    ?? (draft ? "details" : live ? "vendors" : "bids");
   const [dirty, setDirty] = useState(false);
   const remove = useMutation({
     mutationFn: async () => { await api.delete(`${path}/${bid.id}`, { headers: authHeaders(token) }); },
@@ -119,8 +144,8 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
   const canCancel = canEdit && (live || bid.status === "closed" || bid.status === "evaluating") && bid.award?.status !== "in_review";
   const facts = [bid.trade_name, bid.deadline && `Due ${formatDateTime(bid.deadline)}`, bid.lines.length > 0 && `Budget ${money(bid.budget)}`]
     .filter(Boolean).join(" · ");
-  const go = (next: PackageTab) => {
-    if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+  const go = async (next: PackageTab) => {
+    if (dirty && !(await confirmDiscard())) return;
     setDirty(false);
     setTab(next);
   };
@@ -133,7 +158,7 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
 
   return (
     <div className="stack">
-      <div className="page-back"><button type="button" className="link-btn" onClick={() => { if (!dirty || window.confirm("Discard your unsaved changes?")) onBack(); }}>← All bid packages</button></div>
+      <div className="page-back"><button type="button" className="link-btn" onClick={async () => { if (!dirty || await confirmDiscard()) onBack(); }}>← All bid packages</button></div>
       <div className="package-head">
         <div>
           <h2 className="package-title">{bid.name} <StatusChip tone={STATUS[bid.status].tone}>{STATUS[bid.status].label}</StatusChip></h2>
@@ -146,11 +171,11 @@ function PackagePage({ bid, canEdit, project, organization, token, refresh, onBa
           )}
           {canEdit && draft && (
             <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-              onClick={() => { if (window.confirm(`Delete ${bid.name}?`)) remove.mutate(); }}>Delete package</button>
+              onClick={async () => { if (await confirmAction(`Delete ${bid.name}?`, { confirm: "Delete package", danger: true })) remove.mutate(); }}>Delete package</button>
           )}
           {canCancel && (
             <button type="button" className="btn btn-danger-ghost btn-sm" disabled={cancel.isPending}
-              onClick={() => { if (window.confirm(`Cancel ${bid.name}? Every invited vendor is emailed.`)) cancel.mutate(); }}>Cancel package</button>
+              onClick={async () => { if (await confirmAction(`Cancel ${bid.name}?`, { detail: "Every invited vendor is emailed.", confirm: "Cancel package", danger: true })) cancel.mutate(); }}>Cancel package</button>
           )}
         </div>
       </div>
@@ -268,7 +293,7 @@ function DraftForm({ bid, project, organization, token, refresh, onCreated, onDi
             <option value="">No trade</option>
             {(trades.data ?? []).filter((t) => t.is_active || t.id === f.trade_id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </SelectField>
-          <Field label="Deadline" type="datetime-local" value={f.deadline} hint="Your local time" onChange={(e) => change({ deadline: e.target.value })} />
+          <DeadlineField label="Deadline" value={f.deadline} hint="Your local time" onChange={(deadline) => change({ deadline })} />
         </div>
         <h3>Budget lines</h3>
         <p className="field-hint">What this package pays for. Vendors see these names, never the amounts.</p>
@@ -336,7 +361,7 @@ function Files({ bid, editable, path, token, refresh }: PartProps & { editable: 
             </div>
             {editable && !d.addendum_number && (
               <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-                onClick={() => { if (window.confirm(`Remove ${d.file_name}?`)) remove.mutate(d.id); }}>Remove</button>
+                onClick={async () => { if (await confirmAction(`Remove ${d.file_name}?`, { confirm: "Remove", danger: true })) remove.mutate(d.id); }}>Remove</button>
             )}
           </li>
         ))}
@@ -368,7 +393,7 @@ function Received({ bid, path, token, refresh }: PartProps) {
               <p className="field-hint">{count} Prices are sealed until you open them. After that the deadline can't change.</p>
               <div className="btn-row">
                 <button type="button" className="btn btn-primary" disabled={open.isPending}
-                  onClick={() => { if (window.confirm("Open the bids? After this the deadline can't change.")) open.mutate(); }}>
+                  onClick={async () => { if (await confirmAction("Open the bids?", { detail: "After this the deadline can't change.", confirm: "Open bids" })) open.mutate(); }}>
                   {open.isPending ? <><Spinner />Opening…</> : "Open bids"}
                 </button>
               </div>
@@ -398,7 +423,7 @@ function Invited({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: 
             </div>
             {canEdit && (
               <button type="button" className="btn btn-ghost btn-sm" disabled={resend.isPending}
-                onClick={() => { if (window.confirm(`Send ${i.vendor_name} a new link? The old one stops working.`)) resend.mutate(i.id); }}>Resend</button>
+                onClick={async () => { if (await confirmAction(`Send ${i.vendor_name} a new link?`, { detail: "The old one stops working.", confirm: "Send new link" })) resend.mutate(i.id); }}>Resend</button>
             )}
           </li>
         ))}
@@ -461,11 +486,12 @@ function InviteVendors({ bid, path, organizationId, token, refresh }: PartProps 
       </ul>
       <div className="btn-row">
         <button type="button" className="btn btn-primary" disabled={picked.length === 0 || missing.length > 0 || invite.isPending}
-          onClick={() => {
-            if (bid.status !== "draft" || window.confirm("Send the invitations? After this only the deadline can change.")) invite.mutate();
+          onClick={async () => {
+            if (bid.status !== "draft" || await confirmAction("Send the invitations?", { detail: "After this only the deadline can change.", confirm: "Send" })) invite.mutate();
           }}>
           {invite.isPending ? <><Spinner />Sending…</> : picked.length > 1 ? `Send ${picked.length} invitations` : "Send invitation"}
         </button>
+        {picked.length === 0 && missing.length === 0 && choices.length > 0 && <span className="field-hint">Tick the vendors to invite.</span>}
       </div>
       {invite.isError && <Notice>{getApiError(invite.error)}</Notice>}
     </div>
@@ -481,8 +507,8 @@ function Deadline({ bid, path, token, refresh }: PartProps) {
   return (
     <form className="stack bid-section" onSubmit={(event: FormEvent) => { event.preventDefault(); save.mutate(); }}>
       <h3>Change the deadline</h3>
-      <Field label="New deadline" type="datetime-local" required value={value} hint="Your local time. Every invited vendor is emailed."
-        onChange={(e) => setValue(e.target.value)} />
+      <DeadlineField label="New deadline" required value={value} hint="Your local time. Every invited vendor is emailed."
+        onChange={setValue} />
       <div className="btn-row">
         <button type="submit" className="btn btn-secondary" disabled={save.isPending || !value || value === toLocal(bid.deadline)}>Change deadline</button>
       </div>
@@ -549,9 +575,9 @@ function Questions({ bid, canEdit, path, token, refresh }: PartProps & { canEdit
               ? <p className="pre-line"><strong>A:</strong> {q.answer} <span className="cell-sub">{q.answered_by} · {q.answered_at && formatDateTime(q.answered_at)}</span></p>
               : canEdit
                 ? (
-                  <form className="stack" onSubmit={(e: FormEvent) => {
+                  <form className="stack" onSubmit={async (e: FormEvent) => {
                     e.preventDefault();
-                    if (window.confirm("Send this answer to every invited vendor?")) send.mutate(q.id);
+                    if (await confirmAction("Send this answer to every invited vendor?", { confirm: "Send answer" })) send.mutate(q.id);
                   }}>
                     <textarea className="input textarea" rows={3} maxLength={10000} required placeholder="Your answer"
                       value={drafts[q.id] ?? ""} onChange={(e) => setDrafts({ ...drafts, [q.id]: e.target.value })} />
@@ -574,7 +600,7 @@ function Addenda({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: 
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [inputKey, setInputKey] = useState(0);
+  const [writing, setWriting] = useState(false);
   const issue = useMutation({
     mutationFn: async () => {
       const form = new FormData();
@@ -583,12 +609,15 @@ function Addenda({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: 
       files.forEach((f) => form.append("files", f));
       await api.post(`${path}/${bid.id}/addenda`, form, { headers: authHeaders(token) });
     },
-    onSuccess: async () => { setTitle(""); setDetails(""); setFiles([]); setInputKey((k) => k + 1); await refresh(); },
+    onSuccess: async () => { setTitle(""); setDetails(""); setFiles([]); setWriting(false); await refresh(); },
   });
   return (
     <div className="stack bid-section">
-      <h3>Addenda</h3>
-      {bid.addenda.length === 0 && <p className="field-hint">No addenda.</p>}
+      <div className="setting-row">
+        <h3>Addenda</h3>
+        {canEdit && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWriting(true)}>Issue addendum</button>}
+      </div>
+      {bid.addenda.length === 0 && <p className="field-hint">No addenda. Changed drawings or scope after inviting? Issue an addendum.</p>}
       <ul className="team-list">
         {bid.addenda.map((a) => (
           <li key={a.id} className="question">
@@ -598,26 +627,29 @@ function Addenda({ bid, canEdit, path, token, refresh }: PartProps & { canEdit: 
           </li>
         ))}
       </ul>
-      {canEdit && (
-        <form className="stack" onSubmit={(e: FormEvent) => {
+      {canEdit && writing && (
+        <SidePanel open center onOpenChange={(next) => { if (!next) setWriting(false); }} title={`Issue addendum ${bid.addenda.length + 1}`}
+          description="It gets the next number and every invited vendor is emailed. Move the deadline too if they need more time.">
+        <form className="stack" onSubmit={async (e: FormEvent) => {
           e.preventDefault();
-          if (window.confirm("Issue this addendum? Every invited vendor is emailed.")) issue.mutate();
+          if (await confirmAction("Issue this addendum?", { detail: "Every invited vendor is emailed.", confirm: "Issue addendum" })) issue.mutate();
         }}>
-          <p className="field-hint">Changed drawings or scope after inviting? Issue an addendum. It gets the next number and every invited vendor is emailed. Move the deadline too if they need more time.</p>
           <Field label="Title" value={title} maxLength={200} required placeholder="Revised electrical drawings" onChange={(e) => setTitle(e.target.value)} />
           <label className="field">
             <span className="field-label">Details (optional)</span>
             <textarea className="input textarea" rows={3} maxLength={10000} value={details} onChange={(e) => setDetails(e.target.value)} />
           </label>
-          <Field key={inputKey} label="Files (optional)" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx"
+          <Field label="Files (optional)" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx"
             hint="PDF, PNG, JPEG or Excel, up to 25 MB each, 5 at most" onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, 5))} />
           {issue.isError && <Notice>{getApiError(issue.error)}</Notice>}
           <div className="btn-row">
-            <button type="submit" className="btn btn-secondary" disabled={issue.isPending || !title.trim()}>
+            <button type="submit" className="btn btn-primary" disabled={issue.isPending || !title.trim()}>
               {issue.isPending ? <><Spinner />Issuing…</> : "Issue addendum"}
             </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setWriting(false)}>Cancel</button>
           </div>
         </form>
+        </SidePanel>
       )}
     </div>
   );

@@ -16,6 +16,7 @@ from .permissions import require_member
 from .routers import approvals, bids, budgets, contracts, documents, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security, tasks, tax, trades, vendor_documents, vendors
 from .routers import email_settings
 from .routers import email_webhooks
+from .routers import payments
 from .routers import settings as settings_routes
 
 
@@ -47,6 +48,7 @@ app.include_router(contracts.defaults_router)
 app.include_router(contracts.vendor_router)
 app.include_router(contracts.templates_router)
 app.include_router(contracts.signers_router)
+app.include_router(payments.router)
 app.include_router(tasks.router)
 app.include_router(trades.router)
 app.include_router(vendors.router)

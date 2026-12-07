@@ -255,6 +255,8 @@ function CodePanel({ open, code, parentId, codes, organizationId, token, onClose
             <button type="button" className="btn btn-ghost chain-add" disabled={code.level >= 6}
               onClick={() => onAddChild(code.id)}><Icon name="plus" size={16} />Add sub-code</button>
           )}
+          {code && deleteBlocked && <p className="field-hint">Can't delete: {deleteBlocked.toLowerCase()}.</p>}
+          {code && code.level >= 6 && <p className="field-hint">Codes go six levels deep, so this one can't have sub-codes.</p>}
           {(save.error ?? remove.error) && <Notice>{getApiError(save.error ?? remove.error)}</Notice>}
         </fieldset>
       </form>
@@ -312,6 +314,7 @@ function TypePanel({ open, type, organizationId, token, onClose }: {
             <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
             Active (can be chosen on new records)
           </label>
+          {type?.in_use && <p className="field-hint">Can't delete: in use. Turn it off instead.</p>}
           {(save.error ?? remove.error) && <Notice>{getApiError(save.error ?? remove.error)}</Notice>}
         </fieldset>
       </form>
@@ -356,7 +359,7 @@ function ImportPanel({ open, organizationId, token, onClose }: {
   const changes = preview ? preview.added + preview.updated : 0;
 
   return (
-    <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Import cost codes"
+    <SidePanel wide open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Import cost codes"
       description="Columns: Code, Name, Parent code (blank for a top-level code) and Active (yes or no). Codes are matched by code: a match is updated, a new code is added. Nothing is deleted."
       footer={(
         <>

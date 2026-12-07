@@ -8,9 +8,12 @@ type PackageRow = {
   id: string; name: string; status: BidPackage["status"]; lines: number; budget: number;
   award: { vendor_name: string; amount: number } | null;
   contract: { id: string; number: string; status: "draft" | "executed" | "terminated"; amount: number; original_amount: number } | null;
-  committed: number; pending_changes: number; remaining: number;
+  committed: number; approved: number; paid: number; pending_changes: number; remaining: number;
 };
-type ByPackage = { packages: PackageRow[]; unpackaged: { lines: number; budget: number; committed: number; remaining: number } | null };
+type ByPackage = {
+  packages: PackageRow[];
+  unpackaged: { lines: number; budget: number; committed: number; approved: number; paid: number; remaining: number } | null;
+};
 
 /** The budget by bid package: what each package was budgeted, awarded, contracted and committed. */
 export function ProjectBudgetPackages({ project, organizationId, token, money, version }: {
@@ -26,7 +29,7 @@ export function ProjectBudgetPackages({ project, organizationId, token, money, v
 
   return (
     <Card flush title="By bid package"
-      description="Each package's budget against its award and contract. Committed is a signed contract's amount, including approved change orders.">
+      description="Each package's budget against its award and contract. Committed is a signed contract's amount, including approved change orders; Approved is what its approved invoices billed, and Paid what has been paid.">
       {query.isLoading && <div className="padded inline-loading"><Spinner />Loading…</div>}
       {query.isError && <div className="padded"><Notice>{getApiError(query.error)}</Notice></div>}
       {query.isSuccess && rows.length === 0 && <EmptyState title="No bid packages yet" description="Packages made on the Bids tab show here." />}
@@ -36,7 +39,7 @@ export function ProjectBudgetPackages({ project, organizationId, token, money, v
             <thead>
               <tr>
                 <th>Package</th><th className="num">Budget</th><th>Awarded</th><th>Contract</th>
-                <th className="num">Committed</th><th className="num">Remaining</th>
+                <th className="num">Committed</th><th className="num">Approved</th><th className="num">Paid</th><th className="num">Remaining</th>
               </tr>
             </thead>
             <tbody>
@@ -65,6 +68,8 @@ export function ProjectBudgetPackages({ project, organizationId, token, money, v
                     ) : "—"}
                   </td>
                   <td className="num">{money(p.committed)}</td>
+                  <td className="num">{money(p.approved)}</td>
+                  <td className="num">{money(p.paid)}</td>
                   <td className={`num${p.remaining < 0 ? " num-negative" : ""}`}>{money(p.remaining)}</td>
                 </tr>
               ))}
@@ -73,6 +78,8 @@ export function ProjectBudgetPackages({ project, organizationId, token, money, v
                   <td><span className="cell-title">Not in a package</span><span className="cell-sub">{other.lines} line{other.lines === 1 ? "" : "s"}</span></td>
                   <td className="num">{money(other.budget)}</td><td>—</td><td>—</td>
                   <td className="num">{money(other.committed)}</td>
+                  <td className="num">{money(other.approved)}</td>
+                  <td className="num">{money(other.paid)}</td>
                   <td className={`num${other.remaining < 0 ? " num-negative" : ""}`}>{money(other.remaining)}</td>
                 </tr>
               )}
@@ -82,6 +89,8 @@ export function ProjectBudgetPackages({ project, organizationId, token, money, v
                 <th>Packages</th><th className="num">{money(sum((p) => p.budget))}</th>
                 <th>{money(rows.reduce((t, p) => t + (p.award?.amount ?? 0), 0))}</th><th />
                 <th className="num">{money(sum((p) => p.committed))}</th>
+                <th className="num">{money(sum((p) => p.approved))}</th>
+                <th className="num">{money(sum((p) => p.paid))}</th>
                 <th className={`num${sum((p) => p.remaining) < 0 ? " num-negative" : ""}`}>{money(sum((p) => p.remaining))}</th>
               </tr>
             </tfoot>

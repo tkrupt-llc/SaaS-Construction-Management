@@ -142,7 +142,7 @@ function TaskPanel({ open, task, project, organizationId, token, onClose, onSave
   const busy = save.isPending || remove.isPending;
 
   return (
-    <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={task ? "Edit task" : "Add task"}
+    <SidePanel wide open={open} onOpenChange={(next) => { if (!next) onClose(); }} title={task ? "Edit task" : "Add task"}
       footer={(
         <>
           {task && (

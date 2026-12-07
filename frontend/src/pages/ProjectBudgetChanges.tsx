@@ -115,7 +115,7 @@ function RequestPanel({ open, project, token, lines, money, onClose, onSaved }: 
   const ready = title.trim() && reason.trim() && Number(amount) > 0 && to && (!needsSource || from);
 
   return (
-    <SidePanel open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Request a budget change"
+    <SidePanel wide open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Request a budget change"
       footer={(
         <>
           <span className="grid-spacer" />

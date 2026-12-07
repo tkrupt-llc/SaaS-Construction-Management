@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type BidComparison, type BidPackage, type Organization, type ProjectDetail } from "../lib/api";
+import { SidePanel } from "../components/SidePanel";
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { Badge, Card, Notice, Spinner } from "../components/ui";
 
@@ -148,8 +149,12 @@ export function BidComparisonCard({ bid, project, organization, token, refresh, 
         </table>
       </div>
       {choosing && (
-        <AwardForm path={path} token={token} bid={bids.find((b) => b.id === choosing)!}
-          lowest={Math.min(...bids.map((b) => b.total))} money={money} onCancel={() => setChoosing(null)} onDone={after} />
+        <SidePanel open center onOpenChange={(next) => { if (!next) setChoosing(null); }}
+          title={`Award to ${bids.find((b) => b.id === choosing)!.vendor_name}`}
+          description="This goes for approval. Nobody is told until it is approved.">
+          <AwardForm path={path} token={token} bid={bids.find((b) => b.id === choosing)!}
+            lowest={Math.min(...bids.map((b) => b.total))} money={money} onCancel={() => setChoosing(null)} onDone={after} />
+        </SidePanel>
       )}
       {open.isError && <div className="padded"><Notice>{getApiError(open.error)}</Notice></div>}
     </Card>
@@ -173,10 +178,9 @@ function AwardForm({ path, token, bid, lowest, money, onCancel, onDone }: {
     onSuccess: onDone,
   });
   return (
-    <form className="padded stack" onSubmit={(event: FormEvent) => { event.preventDefault(); send.mutate(); }}>
+    <form className="stack" onSubmit={(event: FormEvent) => { event.preventDefault(); send.mutate(); }}>
       <fieldset className="stack" disabled={send.isPending}>
-        <h3>Award to {bid.vendor_name} for {money(bid.total)}</h3>
-        <p className="field-hint">This goes for approval. Nobody is told until it is approved.</p>
+        <p>Award for <strong>{money(bid.total)}</strong>.</p>
         <label className="field">
           <span className="field-label">{needsReason ? "Why this bid? It is not the lowest." : "Reason (optional)"}</span>
           <textarea className="input textarea" rows={3} maxLength={5000} required={needsReason} value={reason}

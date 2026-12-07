@@ -13,7 +13,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from postgrest.exceptions import APIError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from ..contract_fill import FIELDS, fill
 from .. import esign
@@ -53,6 +53,62 @@ class ContractEdit(BaseModel):
     warranty_months: int | None = Field(default=None, ge=0, le=120)
     delay_penalty_per_day: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
     lines: list[LineIn] | None = Field(default=None, max_length=200)
+
+
+class MilestoneIn(BaseModel):
+    line_id: UUID
+    name: str = Field(min_length=1, max_length=200)
+    due_date: date | None = None
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+
+
+class InvoiceLineIn(BaseModel):
+    line_id: UUID
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+
+
+class InvoiceIn(BaseModel):
+    invoice_number: str = Field(min_length=1, max_length=100)
+    invoice_date: date
+    tax_amount: Decimal = Field(default=Decimal(0), ge=0, max_digits=15, decimal_places=2)
+    notes: str = Field(default="", max_length=5000)
+    lines: list[InvoiceLineIn] = Field(min_length=1, max_length=200)
+
+    @field_validator("lines")
+    @classmethod
+    def each_line_once(cls, value: list[InvoiceLineIn]) -> list[InvoiceLineIn]:
+        # Each line is checked against what it can bill, so a line listed twice could bill it twice.
+        if len({line.line_id for line in value}) != len(value):
+            raise ValueError("Bill each line once")
+        return value
+
+
+INVOICES = "invoice-files"
+
+
+def _invoice_pdf(organization_id: str, file: UploadFile) -> dict:
+    """Store the invoice PDF; returns {name, path}."""
+    name, ext, mime, data = _checked(file)
+    if ext != "pdf":
+        raise HTTPException(422, "Attach the invoice as a PDF")
+    path = f"{organization_id}/{uuid.uuid4()}.pdf"
+    try:
+        _bucket(INVOICES).upload(path, data, {"content-type": mime})
+    except Exception as exc:
+        log.exception("Invoice upload failed")
+        raise HTTPException(502, "The invoice could not be stored. Try again.") from exc
+    return {"name": name, "path": path}
+
+
+def _invoice_body(data: str) -> dict:
+    try:
+        return InvoiceIn.model_validate_json(data).model_dump(mode="json")
+    except ValidationError as exc:
+        raise HTTPException(422, "Check the invoice number, date and amounts, then try again") from exc
+
+
+class DoneIn(BaseModel):
+    done: bool
 
 
 class SignIn(BaseModel):
@@ -115,6 +171,98 @@ def sign_contract(project_id: UUID, contract_id: UUID, body: SignIn, ctx: Contex
 def void_contract(project_id: UUID, contract_id: UUID, body: VoidIn, ctx: Context = Depends(require_member)):
     _rpc("fn_void_contract", _params(ctx, project_id, p_contract_id=str(contract_id), p_reason=body.reason))
     return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/milestones", status_code=201)
+def add_milestone(project_id: UUID, contract_id: UUID, body: MilestoneIn, ctx: Context = Depends(require_member)):
+    """Phase 9, task 2: a payable step of a signed contract's line."""
+    _rpc("fn_save_contract_milestone", _params(ctx, project_id, p_contract_id=str(contract_id), p_milestone_id=None,
+                                               p_data=body.model_dump(mode="json")))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.put("/{contract_id}/milestones/{milestone_id}")
+def edit_milestone(project_id: UUID, contract_id: UUID, milestone_id: UUID, body: MilestoneIn,
+                   ctx: Context = Depends(require_member)):
+    _rpc("fn_save_contract_milestone", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                               p_milestone_id=str(milestone_id), p_data=body.model_dump(mode="json")))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.delete("/{contract_id}/milestones/{milestone_id}")
+def delete_milestone(project_id: UUID, contract_id: UUID, milestone_id: UUID, ctx: Context = Depends(require_member)):
+    _rpc("fn_delete_contract_milestone", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                                 p_milestone_id=str(milestone_id)))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.put("/{contract_id}/milestones/{milestone_id}/done")
+def milestone_done(project_id: UUID, contract_id: UUID, milestone_id: UUID, body: DoneIn,
+                   ctx: Context = Depends(require_member)):
+    """Done makes the milestone's amount billable."""
+    _rpc("fn_set_contract_milestone_done", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                                   p_milestone_id=str(milestone_id), p_done=body.done))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.post("/{contract_id}/invoices", status_code=201)
+def enter_invoice(project_id: UUID, contract_id: UUID, data: str = Form(max_length=100_000), file: UploadFile = File(...),
+                  ctx: Context = Depends(require_member)):
+    """Phase 9, task 3: enter a vendor's invoice for them (a paper or emailed invoice)."""
+    body = _invoice_body(data)
+    _rpc("fn_contract_for_billing", _params(ctx, project_id, p_contract_id=str(contract_id)))  # may they, before storing
+    stored = _invoice_pdf(ctx.organization_id, file)
+    try:
+        _rpc("fn_enter_invoice", _params(ctx, project_id, p_contract_id=str(contract_id), p_data=body, p_file=stored))
+    except Exception:
+        _remove([stored["path"]], INVOICES)
+        raise
+    return _detail(ctx, project_id, contract_id)
+
+
+class ReleaseIn(BaseModel):
+    notes: str = Field(default="", max_length=2000)
+
+
+@router.post("/{contract_id}/retention-release", status_code=201)
+def release_retention(project_id: UUID, contract_id: UUID, body: ReleaseIn, ctx: Context = Depends(require_member)):
+    """Phase 9, task 6: ask to release all the retention held, once the work is finished. Approved, it is paid
+    from the Payments list like an invoice."""
+    _rpc("fn_request_retention_release", _params(ctx, project_id, p_contract_id=str(contract_id), p_notes=body.notes))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.get("/{contract_id}/invoices/{invoice_id}/file")
+def invoice_file(project_id: UUID, contract_id: UUID, invoice_id: UUID, ctx: Context = Depends(require_member)):
+    found = _rpc("fn_team_invoice_file", _params(ctx, project_id, p_contract_id=str(contract_id), p_invoice_id=str(invoice_id)))
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found["file_path"], found["file_name"], INVOICES)
+
+
+@vendor_router.post("/invoices", status_code=201)
+def submit_vendor_invoice(token: str = Form(min_length=20, max_length=200), data: str = Form(max_length=100_000),
+                          file: UploadFile = File(...)):
+    """The vendor's invoice against their signed contract."""
+    found = _rpc("fn_contract_link_contract", {"p_token_hash": _hash(token)})
+    if not found or not found.get("id"):
+        raise HTTPException(404, "This link is not valid. Use the link in your most recent email.")
+    body = _invoice_body(data)
+    stored = _invoice_pdf(found["organization_id"], file)
+    try:
+        _rpc("fn_submit_vendor_invoice", {"p_token_hash": _hash(token), "p_data": body, "p_file": stored})
+    except Exception:
+        _remove([stored["path"]], INVOICES)
+        raise
+    return open_vendor_contract(LinkIn(token=token))
+
+
+@vendor_router.post("/invoices/{invoice_id}/file")
+def vendor_invoice_file(invoice_id: UUID, body: LinkIn):
+    found = _rpc("fn_contract_link_invoice_file", {"p_token_hash": _hash(body.token), "p_invoice_id": str(invoice_id)})
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found["file_path"], found["file_name"], INVOICES)
 
 
 @router.post("/{contract_id}/vendor-link")

@@ -5,6 +5,7 @@ import { formatDate } from "../lib/format";
 import { Card, EmptyState, Field, Notice, PageHeader, SelectField, Spinner } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
 import { CONTRACT_TYPE } from "./ProjectContractsTab";
+import { confirmAction } from "../components/Confirm";
 
 export type ContractTemplate = { id: string; contract_type: ContractType; name: string; file_name: string; file_size: number; created_at: string };
 
@@ -94,7 +95,7 @@ function ContractTemplates({ organization, token }: { organization: Organization
                     <td>{formatDate(t.created_at)}</td>
                     <td className="num">
                       <button type="button" className="btn btn-danger-ghost btn-sm" disabled={remove.isPending}
-                        onClick={() => { if (window.confirm(`Remove ${t.name}?`)) remove.mutate(t.id); }}>Remove</button>
+                        onClick={async () => { if (await confirmAction(`Remove ${t.name}?`, { confirm: "Remove", danger: true })) remove.mutate(t.id); }}>Remove</button>
                     </td>
                   </tr>
                 ))}

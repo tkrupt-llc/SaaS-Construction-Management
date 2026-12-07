@@ -16,7 +16,7 @@ EXPECTED = {
     "development_manager": {"members.view", "projects.view_all", "projects.create"},
     "procurement_manager": {"members.view", "projects.view_all", "vendors.manage", "templates.manage"},
     "cost_controller": {"members.view", "projects.view_all", "cost_codes.manage"},
-    "finance_manager": {"members.view", "projects.view_all", "cost_codes.manage"},
+    "finance_manager": {"members.view", "projects.view_all", "cost_codes.manage", "payments.manage"},
     "site_engineer": {"members.view"},
     "auditor": {"members.view", "projects.view_all", "audit.view"},
 }

@@ -17,6 +17,13 @@ EXPIRY_CHECK_SECONDS = 15 * 60
 ESIGN_CHECK_SECONDS = 2 * 60  # contracts out for signature, followed without a webhook  # the emails go once a day; checking often catches each company's morning
 
 
+def _link(frontend: str, row: dict) -> str:
+    """Approval emails open their request; the rest open the app."""
+    if row.get("reference_type") in ("approval_runs", "approval_run") and row.get("reference_id"):
+        return f"{frontend}/approvals/{row['reference_id']}"
+    return frontend
+
+
 def process_due(provider: Provider, limit: int = 20, organization_id: str | None = None) -> int:
     """Send up to `limit` due emails; returns how many were attempted."""
     db = get_service_client()
@@ -40,7 +47,7 @@ def process_due(provider: Provider, limit: int = 20, organization_id: str | None
                          .eq("organization_id", org_id).eq("template_key", row["template"]).execute().data)
                 template_overrides[template_key] = found[0] if found else {}
             override = template_overrides[template_key] or None
-            rendered = render(row["template"], {"request_url": frontend, **row["payload"]}, override)
+            rendered = render(row["template"], {"request_url": _link(frontend, row), **row["payload"]}, override)
             subject = rendered.subject
             sender = org_settings[org_id]
             name = sender.get("sender_name") or row["payload"].get("organization_name")
