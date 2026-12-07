@@ -757,3 +757,54 @@ code, .mono { font-family: var(--font-mono); }
 .sheet-overlay.confirm-overlay { z-index: 50; }
 .sheet.sheet-center.confirm { z-index: 51; width: min(420px, calc(100vw - 32px)); }
 .sheet.confirm .sheet-body { padding: 22px 20px 18px; }
+
+/* Task 10.1: dashboards */
+.money-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.money-tile { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.money-value { color: var(--text); font-size: 19px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.money-value.danger, .table td.danger { color: var(--danger); }
+.card-section { padding: 16px 20px 20px; border-top: 1px solid var(--border); }
+.card-section .section-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--text); }
+.cash-flow svg { display: block; width: 100%; height: auto; max-height: 240px; }
+.cf-axis { stroke: var(--border-strong); stroke-width: 1; }
+.cf-label { fill: var(--text-tertiary); font-size: 12px; }
+rect.cf-paid, i.cf-paid { fill: var(--primary); background: var(--primary); }
+rect.cf-expected, i.cf-expected { fill: var(--primary-border); background: var(--primary-border); }
+.cf-key { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; color: var(--text-tertiary); font-size: 13px; }
+.cf-key span { display: inline-flex; align-items: center; gap: 6px; }
+.cf-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+
+/* Task 10.2: the printable project report. On screen it sits on a white page; printed, only the page shows. */
+.report-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.report-toolbar .field { margin: 0; min-width: 160px; }
+.report-toolbar .page-actions { margin-left: auto; }
+.report { max-width: 1000px; margin: 0 auto; padding: 40px 48px; background: #fff; color: #111; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.report-head { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 16px; border-bottom: 2px solid #111; }
+.report-head h1 { margin: 2px 0 4px; font-size: 24px; }
+.report-head p { margin: 0; color: #444; }
+.report-org { font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 12px; }
+.report-meta { text-align: right; }
+.report-section { margin-top: 24px; break-inside: avoid; }
+.report-section h2 { margin: 0 0 8px; font-size: 15px; padding-bottom: 4px; border-bottom: 1px solid #ccc; }
+.report-empty { margin: 0; color: #666; }
+.report-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.report-figure { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #ddd; border-radius: 6px; }
+.report-figure span, .report-figure small { color: #555; font-size: 12px; }
+.report-figure strong { font-size: 16px; white-space: nowrap; }
+.report .danger { color: #b42318; }
+.report-table { width: 100%; border-collapse: collapse; }
+.report-table th, .report-table td { padding: 5px 6px; border-bottom: 1px solid #e5e5e5; text-align: left; vertical-align: top; }
+.report-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: #555; }
+.report-table .num { text-align: right; white-space: nowrap; }
+.report-table tfoot td { font-weight: 600; border-top: 1px solid #111; border-bottom: none; }
+.report-table tr { break-inside: avoid; }
+.report-sub { color: #666; font-size: 11px; }
+
+@media print {
+  @page { margin: 14mm; }
+  body { background: #fff; }
+  .sidebar, .topbar, .no-print { display: none !important; }
+  .app, .main, .page { display: block !important; max-width: none !important; padding: 0 !important; margin: 0 !important; overflow: visible !important; height: auto !important; }
+  .report { max-width: none; padding: 0; border: none; border-radius: 0; }
+  .report .cash-flow svg { max-height: 180px; }
+}

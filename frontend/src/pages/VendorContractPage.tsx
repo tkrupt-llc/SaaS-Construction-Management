@@ -17,7 +17,7 @@ type VendorContract = {
   milestones: { id: string; line_label: string; name: string; due_date: string | null; amount: number; done_at: string | null }[];
   files: LinkFile[]; package_files: LinkFile[];
   change_orders: { code: string; title: string; description: string | null; amount: number; decided_at: string | null }[];
-  billing: BillingLine[]; invoices: ContractInvoice[]; invoice_totals: InvoiceTotals; can_invoice: boolean;
+  billing: BillingLine[]; invoices: ContractInvoice[]; invoice_totals: InvoiceTotals; can_invoice: boolean; status?: string;
 };
 
 const TYPE: Record<ContractType, string> = { subcontract: "Subcontract", purchase_order: "Purchase order" };
@@ -157,7 +157,7 @@ export function VendorContractPage({ token }: { token: string }) {
               onCancel={() => setWriting(false)} submitLabel="Send invoice" />
           </SidePanel>
         )}
-        {c.can_invoice ? (
+        {c.status === "completed" ? <p className="field-hint">This contract is closed, so no more invoices can be sent.</p> : c.can_invoice ? (
           c.billing.some((l) => l.can_bill > 0)
             ? <div><button type="button" className="btn btn-primary" onClick={() => setWriting(true)}>New invoice</button></div>
             : <p className="field-hint">Nothing can be invoiced right now. Milestones can be invoiced once {c.organization_name} marks them done.</p>

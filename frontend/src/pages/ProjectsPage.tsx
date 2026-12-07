@@ -212,7 +212,7 @@ function NewProjectPanel({ open, organization, token, onClose, onCreated }: {
               {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </SelectField>
             <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}>
-              {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS[s].label}</option>)}
+              {PROJECT_STATUSES.filter((s) => s !== "completed").map((s) => <option key={s} value={s}>{PROJECT_STATUS[s].label}</option>)}
             </SelectField>
           </div>
           <SelectField label="Your role on this project" value={chosenRole} onChange={(e) => setMyRole(e.target.value)}

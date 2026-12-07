@@ -280,6 +280,12 @@ def render(template: str, values: dict, override: dict | None = None) -> Rendere
     if template == "reminder_defect_liability_ending":
         return _build("Defect liability period ending",
                       [f"The defect liability period ends on {v.get('ends_on', '')}."], None)
+    if template == "budget_alert":
+        return _build(str(v.get("title", "Budget alert")),
+                      [f"The forecast for {v.get('project_name', 'a project')} is {v.get('forecast', '')} {v.get('currency', '')}"
+                       f" against a budget of {v.get('budget', '')} {v.get('currency', '')}.",
+                       f"That is {v.get('variance_percent', '')}% over; your alert level is {v.get('alert_percent', '')}%."],
+                      ("Open the project", v["request_url"]) if v.get("request_url") else None)
     if template == "reminder_trial_ending":
         return _build("Your trial is ending",
                       [f"Your trial ends on {str(v.get('trial_ends_at', ''))[:10]}."], None)

@@ -170,6 +170,8 @@ FUNCTION_CALLS = {
                                          "p_file_name": "x", "p_file_path": "x", "p_file_size": 1, "p_actor": c["actor"]},
     "fn_delete_vendor_document": lambda c: {"p_organization_id": c["org"], "p_vendor_id": str(uuid.uuid4()),
                                             "p_document_id": str(uuid.uuid4()), "p_actor": c["actor"]},
+    # Out of range, so a holder stops at the value check.
+    "fn_save_budget_alert": lambda c: {"p_organization_id": c["org"], "p_percent": 101, "p_actor": c["actor"]},
     "fn_save_vendor": lambda c: {"p_organization_id": c["org"], "p_vendor_id": None, "p_data": {}, "p_actor": c["actor"]},
     "fn_save_trade": lambda c: {"p_organization_id": c["org"], "p_trade_id": None, "p_name": "", "p_is_active": True,
                                 "p_actor": c["actor"]},

@@ -9,6 +9,7 @@ import { SECURITY_MODULES } from "./SecurityPage";
 import { APPROVAL_MODULES } from "./ApprovalRulesPage";
 import { TaxCodesCard } from "./TaxCodesPage";
 import { EmailSettingsCard } from "./EmailSettings";
+import { usePortfolio } from "../components/Dashboard";
 
 export function OrganizationPage({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
   return (
@@ -17,6 +18,7 @@ export function OrganizationPage({ organization, token, canEdit }: { organizatio
       <div className="stack-lg">
         <ProfileCard organization={organization} token={token} canEdit={canEdit} />
         <ContractDefaultsCard organization={organization} token={token} canEdit={canEdit} />
+        <BudgetAlertCard organization={organization} token={token} canEdit={canEdit} />
         <ContractSignersCard organization={organization} token={token} canEdit={canEdit} />
         <TaxCodesCard organization={organization} token={token} />
         <EmailSettingsCard organization={organization} token={token} canEdit={canEdit} />
@@ -184,6 +186,48 @@ type ContractDefaults = {
   retention_rate: number; payment_terms_days: number; reminder_days: number; expire_days: number;
   warranty_months: number; delay_penalty_per_day: number;
 };
+
+/** Task 10.1: how far over budget a project's forecast may run before it is flagged and an alert goes out. */
+function BudgetAlertCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {
+  const queryClient = useQueryClient();
+  const portfolio = usePortfolio(organization, token);
+  const [value, setValue] = useState<string | null>(null);
+  const current = value ?? (portfolio.data ? String(portfolio.data.alert_percent) : null);
+  const save = useMutation({
+    mutationFn: async () => (await api.put<{ percent: number }>("/organizations/budget-alert", { percent: Number(current) },
+      { headers: authHeaders(token) })).data,
+    onSuccess: () => { setValue(null); void queryClient.invalidateQueries({ queryKey: ["portfolio", organization.id] });
+      void queryClient.invalidateQueries({ queryKey: ["project-dashboard", organization.id] }); },
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate();
+  }
+  return (
+    <form onSubmit={submit}>
+      <Card title="Budget alerts" description="A project is flagged on Home, and its team and admins are emailed, when its forecast runs this far over budget."
+        footer={canEdit && current !== null && (
+          <>
+            <div className="card-footer-status">
+              {save.isError && <span className="text-danger">{getApiError(save.error)}</span>}
+              {save.isSuccess && value === null && <span className="text-success">Changes saved.</span>}
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={value === null || save.isPending}>
+              {save.isPending ? <><Spinner />Saving…</> : "Save changes"}
+            </button>
+          </>
+        )}>
+        {portfolio.isLoading && <div className="inline-loading"><Spinner />Loading…</div>}
+        {current !== null && (
+          <fieldset className="form-grid" disabled={!canEdit || save.isPending}>
+            <Field label="Alert when forecast is over budget by (%)" type="number" min={0} max={100} step="0.1" required value={current}
+              onChange={(e) => setValue(e.target.value)} hint="0 = any overrun. Often 5." />
+          </fieldset>
+        )}
+      </Card>
+    </form>
+  );
+}
 
 /** Task 8.10 (small): what new contracts start with; each contract can change them while it's a draft. */
 function ContractDefaultsCard({ organization, token, canEdit }: { organization: Organization; token: string; canEdit: boolean }) {

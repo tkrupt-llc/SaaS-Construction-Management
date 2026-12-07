@@ -11,6 +11,7 @@ from conftest import _make_tenant
 from test_approval_engine import decide
 from test_bid_submissions import sent  # noqa: F401
 from test_bids import lines, org, pm  # noqa: F401
+from test_closeout import waiver
 from test_contract_milestones import add, done, signed
 from test_contract_vendor_link import contract_mail, link_token, see
 from test_contracts import curl, detail
@@ -73,6 +74,7 @@ def test_contract_to_payment_in_one_run(service, org, pm, lines, sent):
     assert detail(org, pm.client, cid)["invoice_totals"]["releasable"] == 105
     rel = next(i for i in release(org, pm.client, cid).json()["invoices"] if i["invoice_type"] == "retention_release")
     decide(org.client, rel["run_id"], "approved")
+    assert waiver(org, pm.client, cid).status_code == 200                       # Task 10.3: before retention is paid
     assert pay(org.client, rel["id"], 105, reference="RET-1").status_code == 201
 
     totals = detail(org, pm.client, cid)["invoice_totals"]

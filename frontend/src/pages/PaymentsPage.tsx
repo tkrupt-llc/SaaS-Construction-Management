@@ -13,7 +13,7 @@ type ToPay = {
   invoice_id: string; code: string; invoice_number: string; status: InvoiceStatus; invoice_date: string; due_date: string | null;
   currency: string; payable: number; paid: number; remaining: number; overdue: boolean; file_name: string | null;
   project_name: string; contract_number: string; vendor_name: string;
-  insurance_expires_on: string | null; insurance_expired: boolean;
+  insurance_expires_on: string | null; insurance_expired: boolean; lien_waiver_missing?: boolean;
 };
 type Payment = {
   id: string; invoice_id: string; code: string; invoice_number: string; payment_date: string; amount: number; currency: string;
@@ -105,10 +105,11 @@ export function PaymentsPage({ organization, token }: { organization: Organizati
                         <td className="num">{money(x.paid, x.currency)}</td>
                         <td className="num"><strong>{money(x.remaining, x.currency)}</strong></td>
                         <td>
-                          <button type="button" className="btn btn-sm btn-primary" disabled={x.insurance_expired}
+                          <button type="button" className="btn btn-sm btn-primary" disabled={x.insurance_expired || x.lien_waiver_missing}
                             title={x.insurance_expired ? "Update the vendor's insurance in Vendors first" : undefined}
                             onClick={() => setPaying(x)}>Record payment</button>
                           {x.insurance_expired && <span className="cell-sub">Insurance expired: update it in Vendors first</span>}
+                          {!x.insurance_expired && x.lien_waiver_missing && <span className="cell-sub">Add the final lien waiver on contract {x.contract_number} first</span>}
                         </td>
                       </tr>
                     ))}

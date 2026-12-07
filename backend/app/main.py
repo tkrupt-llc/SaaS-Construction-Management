@@ -16,7 +16,7 @@ from .permissions import require_member
 from .routers import approvals, bids, budgets, contracts, documents, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security, tasks, tax, trades, vendor_documents, vendors
 from .routers import email_settings
 from .routers import email_webhooks
-from .routers import payments
+from .routers import closeout, dashboards, payments, reports
 from .routers import settings as settings_routes
 
 
@@ -49,6 +49,9 @@ app.include_router(contracts.vendor_router)
 app.include_router(contracts.templates_router)
 app.include_router(contracts.signers_router)
 app.include_router(payments.router)
+app.include_router(closeout.router)
+app.include_router(dashboards.router)
+app.include_router(reports.router)
 app.include_router(tasks.router)
 app.include_router(trades.router)
 app.include_router(vendors.router)
@@ -93,6 +96,10 @@ def signup(body: SignupBody):
     # as an error: it returns a placeholder user, or re-sends the confirmation.
     if db.table("users").select("id").eq("email", str(body.email).lower()).execute().data:
         raise HTTPException(409, "An account with this email already exists. Sign in instead.")
+    # Checked before the account exists: no confirmation email for a sign-up that would fail, and
+    # nothing to undo (removing a user is slow, as many tables point at users).
+    if not db.rpc("fn_is_timezone", {"p_name": body.timezone}).execute().data:
+        raise HTTPException(422, "Unknown timezone: use an IANA name such as America/New_York")
 
     # Supabase's normal sign-up, not the admin API: when the project requires
     # email confirmation (Authentication > Sign In / Providers > Confirm email) it

@@ -21,6 +21,8 @@ def _link(frontend: str, row: dict) -> str:
     """Approval emails open their request; the rest open the app."""
     if row.get("reference_type") in ("approval_runs", "approval_run") and row.get("reference_id"):
         return f"{frontend}/approvals/{row['reference_id']}"
+    if row.get("reference_type") == "project" and row.get("reference_id"):
+        return f"{frontend}/projects/{row['reference_id']}"
     return frontend
 
 
@@ -113,6 +115,11 @@ def send_bid_reminders() -> int:
     return send()
 
 
+def queue_budget_alerts() -> int:
+    """Task 10.1: one alert per project that newly runs over the organization's alert level."""
+    return get_service_client().rpc("fn_queue_budget_alerts", {}).execute().data
+
+
 def queue_vendor_expiry_emails() -> int:
     """Queue today's expiring-document emails; the database sends each one once a day."""
     return get_service_client().rpc("fn_queue_vendor_expiry_emails", {}).execute().data
@@ -127,6 +134,7 @@ async def run_forever() -> None:
             if time.monotonic() - last_expiry_check >= EXPIRY_CHECK_SECONDS:
                 await asyncio.to_thread(queue_vendor_expiry_emails)
                 await asyncio.to_thread(send_bid_reminders)
+                await asyncio.to_thread(queue_budget_alerts)
                 last_expiry_check = time.monotonic()
             if time.monotonic() - last_esign_check >= ESIGN_CHECK_SECONDS:
                 await asyncio.to_thread(esign.sync_active)

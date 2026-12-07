@@ -1,5 +1,6 @@
 """Task 8.6, simplified: vendors submit sealed prices, opened and compared after the deadline."""
 import json
+import re
 import uuid
 
 import httpx
@@ -17,6 +18,8 @@ from test_roles_permissions import add_member, headers
 from app.main import app
 
 api = TestClient(app)
+# A sealed amount (900) as a whole number, not digits inside an id.
+AMOUNT = re.compile(r"\b900(?:\.0+)?\b")
 
 
 def submit(link, prices, files=(), **body):
@@ -59,11 +62,11 @@ def test_submitting_and_comparing(service, org, pm, lines, sent):
     assert visit(b).json()["my_bid"] is None                             # never another vendor's
     assert submit(b, {big["id"]: 1100}, includes_tax=False).status_code == 200
     receipt = mail(org, v)[v["id"]]
-    assert "received" in receipt.subject.lower() and "900" not in receipt.text and "1,500" not in receipt.text
+    assert "received" in receipt.subject.lower() and not AMOUNT.search(receipt.text) and "1,500" not in receipt.text
 
     # Sealed: only that bids arrived.
     p = package(org, pm.client, pid)
-    assert p["bids_received"] == 2 and "900" not in json.dumps(p) and all(i["submitted_at"] for i in p["invitations"])
+    assert p["bids_received"] == 2 and not AMOUNT.search(json.dumps(p)) and all(i["submitted_at"] for i in p["invitations"])
     assert compare(org, pm.client, pid).status_code == 409 and open_bids(org, pm.client, pid).status_code == 409
     for table in ("bid_submissions", "bid_line_items", "bid_attachments"):
         for client in (org.client, pm.client):
@@ -91,7 +94,7 @@ def test_submitting_and_comparing(service, org, pm, lines, sent):
     assert after["status"] == "closed" and after["my_bid"]["total"] == 1500.5 and "lines" not in after
     actions = service.table("audit_log").select("action,details").eq("entity_id", pid).order("created_at").execute().data
     assert [x["action"] for x in actions] == ["bid.submitted", "bid.submitted", "bid.opened"]
-    assert "900" not in json.dumps(actions)
+    assert not AMOUNT.search(json.dumps(actions))
     assert api.post(url(org, f"/{pid}/cancel"), headers=headers(pm.client)).status_code == 200
 
 

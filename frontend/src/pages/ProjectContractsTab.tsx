@@ -5,7 +5,7 @@ import {
   type ContractMilestone, type ContractType, type Organization, type ProjectBids, type ProjectDetail,
 } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
-import { Card, Detail, EmptyState, Field, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
+import { Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
 import { useContractTemplates, useOpenTemplate } from "./TemplatesPage";
 import { InvoiceForm, InvoiceTable } from "../components/Invoices";
@@ -15,6 +15,7 @@ import { confirmAction, confirmDiscard } from "../components/Confirm";
 export const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: ChipTone }> = {
   draft: { label: "Draft", tone: "grey" },
   executed: { label: "Signed", tone: "green" },
+  completed: { label: "Closed", tone: "blue" },
   terminated: { label: "Void", tone: "red" },
 };
 const OUT = ["sent", "delivered", "signed"];
@@ -169,7 +170,7 @@ export function PackageContract({ packageId, projectId, organization, token, can
   );
 }
 
-type ContractTab = "details" | "lines" | "milestones" | "invoices" | "files" | "changes";
+type ContractTab = "details" | "lines" | "milestones" | "invoices" | "files" | "changes" | "closeout";
 
 function ContractPage({ contractId, project, organization, token, onBack }: {
   contractId: string; project: ProjectDetail; organization: Organization; token: string; onBack: () => void;
@@ -182,7 +183,7 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
     queryFn: async () => (await api.get<ContractDetail>(path, { headers: authHeaders(token) })).data,
   });
   const [tabPart, setTab] = useSegment(4);
-  const tab: ContractTab = (["details", "lines", "milestones", "invoices", "files", "changes"] as const)
+  const tab: ContractTab = (["details", "lines", "milestones", "invoices", "files", "changes", "closeout"] as const)
     .find((t) => t === tabPart) ?? "details";
   const [dirty, setDirty] = useState(false);
   const [panel, setPanel] = useState<"sign" | "void" | "send" | null>(null);
@@ -212,6 +213,7 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
     { id: "files", label: `Files (${c.files.length + c.package_files.length})` },
     ...(c.status !== "draft" || c.change_orders.length > 0
       ? [{ id: "changes" as const, label: `Change orders (${c.change_orders.length})` }] : []),
+    ...(c.status === "executed" || c.status === "completed" ? [{ id: "closeout" as const, label: "Closeout" }] : []),
   ];
 
   return (
@@ -242,6 +244,7 @@ function ContractPage({ contractId, project, organization, token, onBack }: {
       </div>
       {/* Out for signature: on every tab, since the whole contract is locked. Finished: only with the files. */}
       {c.signature && (out || tab === "files") && <SignatureCard c={c} path={path} token={token} onSaved={saved} />}
+      {tab === "closeout" && (c.status === "executed" || c.status === "completed") && <CloseoutCard c={c} path={path} token={token} onSaved={saved} />}
       {tab === "details" && c.status === "executed" && <VendorLinkCard c={c} path={path} token={token} onSaved={saved} />}
       {tab === "details" && (editable
         ? <DetailsForm c={c} path={path} token={token} onSaved={(x) => { setDirty(false); saved(x); }} onDirty={() => setDirty(true)} />
@@ -278,12 +281,22 @@ function NextStep({ c, out, money, go }: {
     const review = count(["submitted", "on_hold"]);
     const revise = count(["revision_requested"]);
     const toPay = count(["approved_for_payment", "partially_paid"]);
+    const releaseToPay = c.invoices.some((i) => i.invoice_type === "retention_release" && ["approved_for_payment", "partially_paid"].includes(i.status));
+    const settled = c.closeout.checks.every((x) => x.ok || x.key === "lien_waiver");
     if (!c.vendor_link && c.invoices.length === 0) { text = "Send the vendor their contract link, so they can send invoices."; action = ["Open details", "details"]; }
     else if (review) { text = `${s(review, "invoice")} in review.`; action = ["Open invoices", "invoices"]; }
     else if (revise) { text = `Waiting for the vendor to send a corrected invoice (${s(revise, "invoice")} sent back).`; action = ["Open invoices", "invoices"]; }
+    else if (releaseToPay && !c.closeout.lien_waiver) { text = "Add the vendor's final lien waiver, so the retention can be paid."; action = ["Open closeout", "closeout"]; }
     else if (toPay) text = `${s(toPay, "invoice")} approved and waiting to be paid.`;
+    else if (t.billed > 0 && t.releasable === 0 && t.retention_held <= 0 && settled) {
+      text = c.closeout.lien_waiver ? "Everything is paid. Close the contract." : "Everything is paid. Add the final lien waiver, then close the contract.";
+      action = ["Open closeout", "closeout"];
+    }
     else if (t.billed < c.amount) text = `Waiting for the vendor's next invoice. ${money(c.amount - t.billed)} left to bill.`;
     else if (t.releasable > 0) { text = `All billed. ${money(t.releasable)} of retention can be released.`; action = ["Open invoices", "invoices"]; }
+  } else if (c.status === "completed" && c.closeout.closed_at) {
+    text = `Nothing. Closed ${day(c.closeout.closed_at)}${c.closeout.defect_liability_end_date
+      ? `; the vendor fixes defects until ${day(c.closeout.defect_liability_end_date)}` : ""}.`;
   }
   if (!text) return null;
   return (
@@ -866,6 +879,90 @@ function ChangeOrderPanel({ c, money, path, token, onClose, onSaved }: {
 }
 
 /** The vendor's personal link to the signed contract: who has it, and a new one if needed. */
+const CLOSEOUT_CHECK: Record<string, string> = {
+  signed: "The contract is signed",
+  invoices_decided: "No invoice is in review, on hold or sent back",
+  invoices_paid: "Every approved invoice is paid in full",
+  retention_released: "All retention held is released",
+  change_orders_decided: "No change order is waiting for a decision",
+  lien_waiver: "The vendor's final lien waiver is on file",
+};
+
+/** Task 10.3: the final lien waiver, the checks, and closing the contract. */
+function CloseoutCard({ c, path, token, onSaved }: {
+  c: ContractDetail; path: string; token: string; onSaved: (c: ContractDetail) => void;
+}) {
+  const headers = authHeaders(token);
+  const k = c.closeout;
+  const closed = c.status === "completed";
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return (await api.post<ContractDetail>(`${path}/lien-waiver`, form, { headers })).data;
+    },
+    onSuccess: onSaved,
+  });
+  const open = useMutation({
+    mutationFn: async () => window.open((await api.get<{ url: string }>(`${path}/lien-waiver/link`, { headers })).data.url, "_blank"),
+  });
+  const close = useMutation({
+    mutationFn: async () => (await api.post<ContractDetail>(`${path}/close`, null, { headers })).data,
+    onSuccess: onSaved,
+  });
+  const blocked = k.checks.filter((x) => !x.ok);
+  const error = upload.error ?? open.error ?? close.error;
+  return (
+    <Card title="Closeout"
+      description={closed
+        ? `Closed ${k.closed_at ? day(k.closed_at) : ""}${k.closed_by ? ` by ${k.closed_by}` : ""}. Final amount ${formatMoney(k.final_amount ?? 0, c.currency)}.`
+        : "Close the contract once the work is finished and everything is paid. Retention is paid only after the final lien waiver is on file."}
+      actions={c.can_edit && !closed && (
+        <button type="button" className="btn btn-primary btn-sm" disabled={blocked.length > 0 || close.isPending}
+          onClick={async () => {
+            if (await confirmAction(`Close ${c.contract_number}?`, {
+              detail: "The final amount is locked and no more invoices or change orders can be added.", confirm: "Close contract",
+            })) close.mutate();
+          }}>
+          {close.isPending ? <><Spinner />Closing…</> : "Close contract"}
+        </button>
+      )}>
+      <div className="stack">
+        {closed
+          ? k.defect_liability_end_date && <p className="field-hint">The vendor fixes defects until {day(k.defect_liability_end_date)}.</p>
+          : (
+            <ul className="checklist">
+              {k.checks.map((x) => (
+                <li key={x.key} className={x.ok ? "done" : ""}>
+                  <span className="check-circle">{x.ok && <Icon name="check" size={12} />}</span>
+                  <div className="checklist-text"><span className="checklist-title">{CLOSEOUT_CHECK[x.key] ?? x.key}</span></div>
+                </li>
+              ))}
+            </ul>
+          )}
+        <div className="setting-row">
+          <span>
+            <strong>Final lien waiver: </strong>
+            {k.lien_waiver
+              ? <><button type="button" className="row-link" disabled={open.isPending} onClick={() => open.mutate()}>{k.lien_waiver.name}</button>
+                <span className="cell-sub">Added {formatDate(k.lien_waiver.added_at)}{k.lien_waiver.added_by ? ` by ${k.lien_waiver.added_by}` : ""}</span></>
+              : "not added yet"}
+          </span>
+          {c.can_edit && !closed && (
+            <label className="btn btn-secondary btn-sm">
+              {upload.isPending ? <><Spinner />Uploading…</> : k.lien_waiver ? "Replace" : "Add lien waiver"}
+              <input type="file" hidden accept=".pdf,.png,.jpg,.jpeg" disabled={upload.isPending}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload.mutate(f); }} />
+            </label>
+          )}
+        </div>
+        {c.can_edit && !closed && blocked.length > 0 && <p className="field-hint">Close contract is off until every item above is ticked.</p>}
+        {error && <Notice>{getApiError(error)}</Notice>}
+      </div>
+    </Card>
+  );
+}
+
 function VendorLinkCard({ c, path, token, onSaved }: {
   c: ContractDetail; path: string; token: string; onSaved: (c: ContractDetail) => void;
 }) {

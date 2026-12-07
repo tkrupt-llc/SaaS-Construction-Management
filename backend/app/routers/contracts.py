@@ -327,6 +327,44 @@ def delete_file(project_id: UUID, contract_id: UUID, file_id: UUID, ctx: Context
     return Response(status_code=204)
 
 
+
+# Task 10.3: closeout. The vendor's final lien waiver goes on file before retention is paid;
+# the contract closes once it is fully paid and settled.
+@router.post("/{contract_id}/lien-waiver")
+def add_lien_waiver(project_id: UUID, contract_id: UUID, file: UploadFile = File(...), ctx: Context = Depends(require_member)):
+    _rpc("fn_contract_for_edit", _params(ctx, project_id, p_contract_id=str(contract_id)))  # may they, before storing
+    name, ext, mime, data = _checked(file)
+    if ext not in ("pdf", "png", "jpg"):
+        raise HTTPException(422, "Attach the lien waiver as a PDF, PNG or JPEG")
+    path = f"{ctx.organization_id}/{contract_id}/lien-waiver-{uuid.uuid4()}.{ext}"
+    try:
+        _bucket(BUCKET).upload(path, data, {"content-type": mime})
+    except Exception as exc:
+        log.exception("Lien waiver upload failed")
+        raise HTTPException(502, "The file could not be stored. Try again.") from exc
+    try:
+        old = _rpc("fn_set_lien_waiver", _params(ctx, project_id, p_contract_id=str(contract_id), p_name=name, p_path=path))
+    except Exception:
+        _remove([path], BUCKET)
+        raise
+    if old:
+        _remove([old], BUCKET)
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.get("/{contract_id}/lien-waiver/link")
+def lien_waiver_link(project_id: UUID, contract_id: UUID, ctx: Context = Depends(require_member)):
+    found = _rpc("fn_lien_waiver_file", _params(ctx, project_id, p_contract_id=str(contract_id)))
+    if not found:
+        raise HTTPException(404, "File not found")
+    return _signed(found["file_path"], found["file_name"], BUCKET)
+
+
+@router.post("/{contract_id}/close")
+def close_contract(project_id: UUID, contract_id: UUID, ctx: Context = Depends(require_member)):
+    _rpc("fn_close_contract", _params(ctx, project_id, p_contract_id=str(contract_id)))
+    return _detail(ctx, project_id, contract_id)
+
 def _defaults(ctx: Context) -> dict:
     row = (get_service_client().table("organization_settings")
            .select("default_retention_rate,payment_terms_days,esign_reminder_days,esign_expire_days,"

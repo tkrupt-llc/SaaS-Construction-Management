@@ -1,30 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, authHeaders, type Organization } from "../lib/api";
 import { MONTHS, formatDate, formatMoney } from "../lib/format";
-import { useApprovalRequests, useBudgetHealth, useMembers, usePendingInvitations } from "../lib/queries";
+import { useApprovalRequests, useMembers, usePendingInvitations } from "../lib/queries";
+import { PortfolioCard, usePortfolio } from "../components/Dashboard";
+import { navigate } from "../lib/route";
 import { Card, Detail, EmptyState, Icon, PageHeader, StatusChip, type IconName } from "../components/ui";
 import type { Section } from "./Workspace";
-
-/** Approved budgets on the projects this person can see (Task 7.5). */
-function BudgetHealthCard({ organization, token }: { organization: Organization; token: string }) {
-  const health = useBudgetHealth(token, organization.id);
-  if (!health.data?.length) return null;
-  return (
-    <Card title="Budget health" flush description="Approved budgets on your projects.">
-      <ul className="team-list">
-        {health.data.map((p) => (
-          <li key={p.project_id} className="team-row">
-            <div className="person-text">
-              <span className="cell-title">{p.project_name}{p.over_budget && <StatusChip tone="red">Over budget</StatusChip>}</span>
-              <span className="cell-sub">{p.percent_committed}% committed</span>
-            </div>
-            <span className="team-roles">{formatMoney(p.budget, organization.currency)}</span>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
 
 const day = (iso: string | null) => (iso ? formatDate(`${iso.slice(0, 10)}T12:00:00`) : "—");
 
@@ -53,6 +34,7 @@ function MyWorkCard({ organization, token, canPay, onOpenRequest, onOpenPayments
   const inbox = useApprovalRequests(token, organization.id, "inbox");
   const submitted = useApprovalRequests(token, organization.id, "submitted");
   const due = usePaymentsDue(organization, token, canPay);
+  const portfolio = usePortfolio(organization, token);
   const money = (n: number | null) => (n == null ? null : formatMoney(n, organization.currency));
   const items: Work[] = [
     ...(inbox.data ?? []).map((r) => ({
@@ -72,20 +54,25 @@ function MyWorkCard({ organization, token, canPay, onOpenRequest, onOpenPayments
       sub: `${x.invoice_number} (${x.code}) · ${x.project_name} · due ${day(x.due_date)}`,
       amount: formatMoney(x.remaining, x.currency), late: x.overdue ? "Overdue" : null, open: onOpenPayments,
     })),
+    ...(portfolio.data?.projects ?? []).filter((p) => p.over_alert).map((p) => ({
+      key: `b${p.project_id}`, verb: "Check", title: p.project_name,
+      sub: `Forecast is ${p.variance_percent}% over budget; your alert level is ${portfolio.data?.alert_percent}%`,
+      amount: money(p.forecast - p.budget), late: null, open: () => navigate(`/projects/${p.project_id}/budget`),
+    })),
   ].sort((a, b) => Number(Boolean(b.late)) - Number(Boolean(a.late)));
   const loading = inbox.isLoading || submitted.isLoading;
   return (
     <Card title="Pending tasks" flush
       description={loading ? "Loading…" : items.length ? `${items.length} waiting on you.` : undefined}>
       {!loading && items.length === 0
-        ? <EmptyState title="Nothing is waiting on you" description="Requests to approve, questions to answer and payments due show up here." />
+        ? <EmptyState title="Nothing is waiting on you" description="Requests to approve, questions to answer, payments due and budgets over your alert level show up here." />
         : (
           <ul className="team-list">
             {items.map((w) => (
               <li key={w.key} className="team-row">
                 <div className="person-text">
                   <span className="cell-title">
-                    <StatusChip tone={w.verb === "Pay" ? "green" : w.verb === "Answer" ? "amber" : "blue"}>{w.verb}</StatusChip>{" "}
+                    <StatusChip tone={w.verb === "Pay" ? "green" : w.verb === "Answer" ? "amber" : w.verb === "Check" ? "red" : "blue"}>{w.verb}</StatusChip>{" "}
                     <button type="button" className="row-link" onClick={w.open}>{w.title}</button>
                     {w.late && <> <StatusChip tone="red">{w.late}</StatusChip></>}
                   </span>
@@ -134,7 +121,7 @@ export function OverviewPage({ organization, token, canInvite, canPay, available
     <div className="stack-lg">
       <MyWorkCard organization={organization} token={token} canPay={canPay}
         onOpenRequest={onOpenRequest} onOpenPayments={() => onNavigate("payments")} />
-      <BudgetHealthCard organization={organization} token={token} />
+      <PortfolioCard organization={organization} token={token} />
 
       <div className="stats">
         <Stat icon="users" label="Members" value={memberCount ?? "—"} />

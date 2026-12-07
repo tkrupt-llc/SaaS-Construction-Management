@@ -3,8 +3,11 @@ export const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 
+/** A plain date ("2026-12-01") is read as noon local time: read as UTC midnight it shows the day before
+ *  anywhere west of London. Timestamps are shown in local time as they are. */
 export function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso;
+  return new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function initials(name: string): string {

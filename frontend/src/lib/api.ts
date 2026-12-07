@@ -622,7 +622,7 @@ export type WbsItemRow = {
   in_use: boolean;
 };
 
-export type ContractStatus = "draft" | "executed" | "terminated";
+export type ContractStatus = "draft" | "executed" | "completed" | "terminated";
 export type ContractType = "subcontract" | "purchase_order";
 
 export type ContractRow = {
@@ -650,6 +650,29 @@ export type ContractDetail = ContractRow & {
   billing: BillingLine[];
   invoices: ContractInvoice[];
   invoice_totals: InvoiceTotals;
+  closeout: ContractCloseout;
+};
+
+/** Task 10.3: what stands in the way of closing a contract, and its lien waiver. */
+export type ContractCloseout = {
+  checks: { key: "signed" | "invoices_decided" | "invoices_paid" | "retention_released" | "change_orders_decided" | "lien_waiver";
+    ok: boolean; detail: string | null }[];
+  lien_waiver: { name: string; added_at: string; added_by: string | null } | null;
+  closed_at: string | null; closed_by: string | null; final_amount: number | null; defect_liability_end_date: string | null;
+};
+
+export type FinalAccountLine = { label: string; original_budget: number; final_budget: number; committed: number;
+  final_cost: number; paid: number; variance: number };
+export type FinalAccountVendor = { vendor: string; contract: string; title: string; status: ContractStatus;
+  original_amount: number; final_amount: number; final_cost: number; paid: number; over_original: number };
+export type FinalAccountTotals = { original_budget: number; final_budget: number; committed: number; final_cost: number;
+  paid: number; variance: number };
+
+/** Task 10.3: a project's closeout. Open: the checks and the final account so far. Closed: the locked final account. */
+export type ProjectCloseout = {
+  closed: boolean; lines: FinalAccountLine[]; vendors: FinalAccountVendor[]; totals: FinalAccountTotals;
+  can_close?: boolean; checks?: { key: "contracts_closed" | "approvals_finished" | "bidding_finished"; count: number }[];
+  completion_date?: string; notes?: string | null; closed_at?: string; closed_by?: string | null;
 };
 
 /** Phase 9, task 3: per contract line, what is billable, billed so far and what can be billed now. */
@@ -688,4 +711,33 @@ export type ChangeOrder = {
   id: string; code: string; title: string; description: string | null; amount: number; schedule_days: number;
   status: "submitted" | "approved" | "rejected" | "cancelled"; run_id: string | null; created_at: string;
   decided_at: string | null; requested_by: string | null; lines: { line_id: string; amount: number; label: string }[];
+};
+
+/** Task 10.1: one project's money (approved budget, contracts, invoices) as on the dashboard. */
+export type ProjectMoney = {
+  has_budget: boolean; original_budget: number; budget: number; committed: number; uncommitted: number;
+  in_review: number; in_review_count: number; approved_cost: number; paid: number; payables: number; retention_held: number;
+  forecast: number; cost_to_complete: number; variance: number; variance_percent: number; percent_committed: number;
+  pending_change_orders: number; pending_change_amount: number; overdue_count: number; overdue_amount: number; late_tasks: number;
+};
+/** A month of cash out: paid in past months; expected from this month on (paid_so_far: this month's payments). */
+export type CashFlowMonth = { month: string; paid: number | null; expected: number | null; paid_so_far: number | null };
+export type ProjectDashboard = ProjectMoney & { alert_percent: number; over_alert: boolean; cash_flow: CashFlowMonth[] };
+export type PortfolioRow = ProjectMoney & { project_id: string; project_name: string; status: ProjectStatus; over_alert: boolean };
+export type Portfolio = { alert_percent: number; currency: string | null; projects: PortfolioRow[]; cash_flow: CashFlowMonth[] };
+
+/** Task 10.2: the project report for a period. Changes, invoices and payments fall in the period; the rest is as of today. */
+export type ProjectReport = {
+  organization: string; currency: string | null; from: string | null; to: string | null; today: string;
+  project: { name: string; status: ProjectStatus; address: string | null; client: string | null; start_date: string | null; end_date: string | null };
+  money: ProjectDashboard;
+  budget: { cost_code: string; name: string; original: number; changes: number; budget: number; committed: number;
+    approved: number; paid: number; forecast: number; variance: number }[];
+  contracts: { number: string; title: string | null; vendor: string; status: string; original: number; value: number;
+    billed: number; retention_held: number; paid: number; percent_billed: number }[];
+  changes: { kind: string; number: string; title: string; amount: number; date: string; detail: string }[];
+  invoices: { number: string; vendor_number: string; vendor: string; contract: string; type: string; date: string;
+    due_date: string | null; status: string; gross: number; retention: number; tax: number; payable: number; paid: number }[];
+  payments: { date: string; vendor: string; invoice: string; contract: string; amount: number; method: string; reference: string | null }[];
+  late: { kind: "Task" | "Invoice"; name: string; due: string; days_late: number; amount: number | null }[];
 };

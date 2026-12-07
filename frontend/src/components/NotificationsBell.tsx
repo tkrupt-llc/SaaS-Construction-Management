@@ -4,6 +4,7 @@ import { api, authHeaders, getApiError, type AppNotification, type Organization 
 import { useNotifications, useUnreadCount } from "../lib/queries";
 import { formatDateTime } from "../lib/format";
 import { Icon, Spinner } from "./ui";
+import { navigate } from "../lib/route";
 
 /** The bell in the top bar: unread count, the latest notifications, and a link
  *  to what each one is about. */
@@ -44,6 +45,7 @@ export function NotificationsBell({ organization, token, onOpenRequest }: {
   const choose = (item: AppNotification) => {
     if (!item.is_read) markRead.mutate(item.id);
     if (item.reference_type === "approval_run" && item.reference_id) onOpenRequest(item.reference_id);
+    if (item.reference_type === "project" && item.reference_id) navigate(`/projects/${item.reference_id}`);
     setOpen(false);
   };
 

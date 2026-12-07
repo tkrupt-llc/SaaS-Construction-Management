@@ -175,6 +175,10 @@ def test_retention_is_released_through_approval_then_paid(service, org, pm, line
 
     row = next(x for x in api.get("/payments", headers=headers(org.client)).json()["to_pay"] if x["invoice_id"] == rel["id"])
     assert row["remaining"] == 50
+    assert pay(org.client, rel["id"], 50, reference="RET-1").status_code == 409   # no lien waiver yet (Task 10.3)
+    assert row["lien_waiver_missing"] is True
+    from test_closeout import waiver
+    assert waiver(org, pm.client, cid).status_code == 200
     assert pay(org.client, rel["id"], 50, reference="RET-1").status_code == 201
     seen = next(i for i in see(token).json()["invoices"] if i["id"] == rel["id"])
     assert (seen["status"], seen["paid"]) == ("paid", 50)
@@ -207,7 +211,9 @@ def test_approved_and_paid_cost_reach_the_budget(service, org, pm, lines, sent):
     rel = api.post(curl(org, f"/{c['id']}/retention-release"), headers=headers(pm.client), json={}).json()
     rel = next(i for i in rel["invoices"] if i["invoice_type"] == "retention_release")
     decide(org.client, rel["run_id"], "approved")
-    pay(org.client, rel["id"], 50, reference="BUD-REL")
+    from test_closeout import waiver
+    assert waiver(org, pm.client, c["id"]).status_code == 200                           # Task 10.3: waiver before retention
+    assert pay(org.client, rel["id"], 50, reference="BUD-REL").status_code == 201
     released, _ = budget()
     assert released[big["id"]][1] - before[big["id"]][1] == 300 and released[small["id"]][1] - before[small["id"]][1] == 200
 

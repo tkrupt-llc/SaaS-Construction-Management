@@ -18,11 +18,14 @@ import { ProjectScheduleTab } from "./ProjectScheduleTab";
 import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 import { navigate, useSegment } from "../lib/route";
+import { ProjectCloseoutTab } from "./ProjectCloseoutTab";
+import { ProjectDashboard } from "../components/Dashboard";
+import { ProjectReport } from "./ProjectReport";
 
-type Tab = "overview" | "phases" | "budget" | "bids" | "contracts" | "documents" | "schedule" | "team" | "settings";
+type Tab = "overview" | "phases" | "budget" | "bids" | "contracts" | "documents" | "schedule" | "team" | "closeout" | "settings";
 
 /** One project: its details, work phases, budget, bids, team and settings. */
-const TABS: Tab[] = ["overview", "phases", "budget", "bids", "contracts", "documents", "schedule", "team", "settings"];
+const TABS: Tab[] = ["overview", "phases", "budget", "bids", "contracts", "documents", "schedule", "team", "closeout", "settings"];
 
 export function ProjectPage({ organization, token, projectId, can, onBack }: {
   organization: Organization; token: string; projectId: string; can: (permission: string) => boolean; onBack: () => void;
@@ -48,6 +51,10 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
     return <><div className="page-back">{back}</div><Notice>{query.isError ? getApiError(query.error) : "Project not found"}</Notice></>;
   }
 
+  if (tabPart === "report") {
+    return <ProjectReport organization={organization} token={token} projectId={project.id} onBack={() => setTab(null)} />;
+  }
+
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "phases", label: "Phases" },
@@ -57,6 +64,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
     { id: "documents", label: "Documents" },
     { id: "schedule", label: "Schedule" },
     { id: "team", label: `Team (${project.team.length})` },
+    { id: "closeout", label: "Closeout" },
     { id: "settings", label: "Settings" },
   ];
   const status = PROJECT_STATUS[project.status];
@@ -70,22 +78,25 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
             {project.archived_at && <> <Badge>Archived</Badge></>}</h1>
           <p>{[project.type_name, project.phase_name && `Now in ${project.phase_name}`].filter(Boolean).join(" · ")}</p>
         </div>
-        {project.can_edit && (
-          <div className="page-actions">
+        <div className="page-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => setTab("report")}>Report</button>
+          {project.can_edit && (
             <button type="button" className="btn btn-secondary" disabled={archive.isPending}
               onClick={() => archive.mutate(project.archived_at ? "restore" : "archive")}>
               {project.archived_at ? "Restore" : "Archive"}
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
       {archive.isError && <Notice>{getApiError(archive.error)}</Notice>}
+      {project.status === "completed" && <Notice tone="info">This project is closed, so it can't change. Its final account is on the Closeout tab.</Notice>}
       <div className="tabs" role="tablist" aria-label="Project">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
             className={`tab${tab === t.id ? " active" : ""}`} onClick={() => setTab(t.id === "overview" ? null : t.id)}>{t.label}</button>
         ))}
       </div>
+      {tab === "overview" && <ProjectDashboard organization={organization} token={token} projectId={project.id} />}
       {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
       {tab === "phases" && (
         <div className="stack-lg">
@@ -101,6 +112,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
       {tab === "schedule" && <ProjectScheduleTab project={project} organizationId={organization.id} token={token} />}
       {tab === "team" && <TeamTab project={project} organization={organization} token={token} canViewMembers={can("members.view")}
         onSaved={refresh} />}
+      {tab === "closeout" && <ProjectCloseoutTab project={project} organization={organization} token={token} onClosed={refresh} />}
       {tab === "settings" && (
         <ProjectSettings organization={organization} token={token} project={project} canManageCompanyCodes={can("cost_codes.manage")}
           canManageApprovals={can("approvals.manage")} canViewMembers={can("members.view")} />
@@ -176,8 +188,9 @@ function OverviewForm({ project, token, onCancel, onSaved }: {
         <fieldset className="stack" disabled={save.isPending}>
           <div className="form-grid">
             <Field label="Project name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255} required autoFocus />
-            <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}>
-              {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{PROJECT_STATUS[s].label}</option>)}
+            <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}
+              hint="Completed is set by closing the project on its Closeout tab.">
+              {PROJECT_STATUSES.filter((s) => s !== "completed").map((s) => <option key={s} value={s}>{PROJECT_STATUS[s].label}</option>)}
             </SelectField>
           </div>
           <Field label="Project type" value={project.type_name ?? "—"} disabled
