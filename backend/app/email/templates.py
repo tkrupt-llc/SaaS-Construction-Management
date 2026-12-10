@@ -187,6 +187,25 @@ def render(template: str, values: dict, override: dict | None = None) -> Rendere
              f"Your invoice {v.get('invoice_number', '')} on {v.get('contract_number', '')} for {v.get('project_name', '')}:",
              body,
              "Open your contract link from the earlier email to see your invoices."], None)
+    if template == "milestone_requested":
+        return _build(
+            f"Sign-off requested: {v.get('milestone', '')}",
+            [f"{v.get('vendor_name', '')} says {v.get('milestone', '')} ({amount}) is done on "
+             f"{v.get('contract_number', '')}, {v.get('project_name', '')}.",
+             *([f"Their note: {v.get('note')}"] if v.get("note") else []),
+             "Open the contract's Milestones tab to see the photos, then approve or reject it."],
+            ("Open the app", v["request_url"]) if v.get("request_url") else None)
+    if template == "milestone_decided":
+        approved = values.get("outcome") == "approved"
+        who = v.get("organization_name", "")
+        where = f"{v.get('milestone', '')} on {v.get('contract_number', '')} for {v.get('project_name', '')}"
+        return _build(
+            f"{v.get('milestone', '')} {'approved' if approved else 'needs changes'}",
+            [f"Hello {v.get('contact_name', '')},",
+             f"{who} signed off {where}. You can now invoice {amount}." if approved else
+             f"{who} could not sign off {where}. Reason: {v.get('reason', '')}",
+             "Open your contract link from the earlier email to send the invoice." if approved else
+             "Once it is fixed, open your contract link from the earlier email and ask for sign-off again."], None)
     if template == "payment_made":
         remaining = Decimal(str(values.get("remaining") or 0))
         left = (f"{_amount({'amount': remaining, 'currency': values.get('currency')})} is still to be paid on it."

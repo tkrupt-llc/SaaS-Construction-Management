@@ -3,6 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { api, authHeaders, getApiError } from "../lib/api";
 import { supabase } from "../lib/supabase";
 import { browserTimezone, normalizeSlugInput, slugify, timezoneOptions } from "../lib/format";
+import { COMPANY_TYPES } from "./SetupWizard";
 import { BrandMark, Field, Icon, Notice, SelectField, Spinner, type IconName } from "../components/ui";
 
 const SHOWCASE_POINTS: { icon: IconName; text: string }[] = [
@@ -42,6 +43,7 @@ export function AuthScreen({ invitationToken, notice = "", onAuthenticated }: {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [organizationName, setOrganizationName] = useState("");
+  const [companyType, setCompanyType] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [timezone, setTimezone] = useState(browserTimezone);
@@ -106,7 +108,7 @@ export function AuthScreen({ invitationToken, notice = "", onAuthenticated }: {
         }
         const { data: created } = await api.post<{ email_confirmation_required: boolean }>("/signup", {
           email, password, full_name: fullName,
-          organization_name: organizationName, slug: slug.replace(/^-+|-+$/g, ""), timezone,
+          organization_name: organizationName, slug: slug.replace(/^-+|-+$/g, ""), timezone, company_type: companyType,
         });
         if (created.email_confirmation_required) {
           setMode("signin");
@@ -175,6 +177,10 @@ export function AuthScreen({ invitationToken, notice = "", onAuthenticated }: {
                     setOrganizationName(e.target.value);
                     if (!slugEdited) setSlug(slugify(e.target.value));
                   }} />
+                <SelectField label="What does your company do?" value={companyType} required onChange={(e) => setCompanyType(e.target.value)}>
+                  <option value="" disabled>Choose one</option>
+                  {COMPANY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </SelectField>
                 <div className="form-grid">
                   <Field label="Workspace URL" placeholder="northgate-builders" value={slug} required
                     hint="Lowercase letters, numbers and hyphens."

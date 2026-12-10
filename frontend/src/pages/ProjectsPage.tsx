@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  api, authHeaders, getApiError, type Organization, type ProjectDetail, type ProjectFields, type ProjectRow, type ProjectStatus,
+  api, authHeaders, getApiError, type CompanyType, type Organization, type ProjectDetail, type ProjectFields, type ProjectRow, type ProjectStatus,
 } from "../lib/api";
 import { useProjectRoles, useProjects, useProjectTypes } from "../lib/queries";
 import { formatDate } from "../lib/format";
@@ -39,15 +39,23 @@ export function fieldsPayload(draft: ProjectFieldDraft): ProjectFields {
 }
 
 /** The detail fields shared by the new-project panel and the project's Overview tab. */
-export function ProjectFieldInputs({ draft, onChange }: { draft: ProjectFieldDraft; onChange: (draft: ProjectFieldDraft) => void }) {
+export function ProjectFieldInputs({ draft, onChange, companyType, saved }: {
+  draft: ProjectFieldDraft; onChange: (draft: ProjectFieldDraft) => void; companyType: CompanyType;
+  /** The stored values: a field the company's type hides still shows when it has one. */
+  saved?: ProjectFieldDraft;
+}) {
   const set = (key: keyof ProjectFieldDraft) => (event: { target: { value: string } }) => onChange({ ...draft, [key]: event.target.value });
   return (
     <>
       <div className="form-grid">
-        <Field label="Client" value={draft.client_name} onChange={set("client_name")} maxLength={255}
-          hint="The owner or developer the project is for." />
-        <Field label="General contractor" value={draft.general_contractor_name} onChange={set("general_contractor_name")} maxLength={255}
-          hint="Leave blank if it's your company." />
+        {(companyType !== "developer" || saved?.client_name) && (
+          <Field label="Client" value={draft.client_name} onChange={set("client_name")} maxLength={255}
+            hint="The owner or developer the project is for." />
+        )}
+        {(companyType !== "contractor" || saved?.general_contractor_name) && (
+          <Field label="General contractor" value={draft.general_contractor_name} onChange={set("general_contractor_name")} maxLength={255}
+            hint="Leave blank if it's your company." />
+        )}
       </div>
       <Field label="Construction manager" value={draft.construction_manager_name} onChange={set("construction_manager_name")}
         maxLength={255} hint="The firm, if one is engaged; people on the team are added in Team." />
@@ -162,7 +170,7 @@ export function ProjectsPage({ organization, token, can, intent, onIntentHandled
   );
 }
 
-function NewProjectPanel({ open, organization, token, onClose, onCreated }: {
+export function NewProjectPanel({ open, organization, token, onClose, onCreated }: {
   open: boolean; organization: Organization; token: string; onClose: () => void; onCreated: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -220,7 +228,7 @@ function NewProjectPanel({ open, organization, token, onClose, onCreated }: {
             <option value="">No project role</option>
             {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </SelectField>
-          <ProjectFieldInputs draft={fields} onChange={setFields} />
+          <ProjectFieldInputs draft={fields} onChange={setFields} companyType={organization.company_type} />
           {create.isError && <Notice>{getApiError(create.error)}</Notice>}
         </fieldset>
       </form>

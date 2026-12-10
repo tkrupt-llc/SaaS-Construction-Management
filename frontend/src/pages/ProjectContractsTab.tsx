@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api, authHeaders, getApiError, type ContractDetail, type ContractRow, type ContractSigner, type ContractStatus,
-  type ContractMilestone, type ContractType, type Organization, type ProjectBids, type ProjectDetail,
+  type ContractMilestone, type ContractType, type MilestonePhoto, type Organization, type ProjectBids, type ProjectDetail,
 } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
 import { Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip, type ChipTone } from "../components/ui";
@@ -992,6 +992,7 @@ function Milestones({ c, money, path, token, onSaved }: {
   c: ContractDetail; money: (n: number) => string; path: string; token: string; onSaved: (c: ContractDetail) => void;
 }) {
   const [editing, setEditing] = useState<ContractMilestone | "new" | null>(null);
+  const [reviewing, setReviewing] = useState<ContractMilestone | null>(null);
   const headers = authHeaders(token);
   const done = useMutation({
     mutationFn: async ({ id, value }: { id: string; value: boolean }) =>
@@ -1006,7 +1007,7 @@ function Milestones({ c, money, path, token, onSaved }: {
   const error = done.error ?? remove.error;
   return (
     <Card flush title="Milestones"
-      description="Optional. Split a line into payable steps. The vendor can invoice a step once it is marked done; a line without milestones can be invoiced as work progresses."
+      description="Optional. Split a line into payable steps. The vendor sends photos from their contract link and asks for sign-off; once you approve, they can invoice it. A line without milestones can be invoiced as work progresses."
       actions={c.can_edit && <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing("new")}>Add milestone</button>}>
       <div className="table-wrap">
         <table className="table">
@@ -1030,11 +1031,19 @@ function Milestones({ c, money, path, token, onSaved }: {
                     <td>{m.due_date ? day(m.due_date) : "—"}</td>
                     <td className="num">{money(m.amount)}</td>
                     <td>
-                      <StatusChip tone={m.done_at ? "green" : "grey"}>{m.done_at ? "Done" : "Not done"}</StatusChip>
+                      <StatusChip tone={m.done_at ? "green" : m.requested_at ? "blue" : m.rejected_at ? "amber" : "grey"}>
+                        {m.done_at ? "Done" : m.requested_at ? "Waiting for sign-off" : m.rejected_at ? "Rejected" : "Not done"}</StatusChip>
+                      {m.requested_at && <span className="cell-sub">Asked {day(m.requested_at)}{m.requested_by && ` by ${m.requested_by}`}</span>}
+                      {m.rejection_reason && <span className="cell-sub">{m.rejection_reason}</span>}
+                      {m.photos > 0 && !m.requested_at && <button type="button" className="link-btn" onClick={() => setReviewing(m)}>Photos ({m.photos})</button>}
                       {m.done_at && <span className="cell-sub">{day(m.done_at)}{m.done_by && ` by ${m.done_by}`}</span>}
                     </td>
                     <td className="num">
-                      {c.can_edit && (
+                      {m.requested_at && (
+                        <button type="button" className={`btn btn-sm ${c.can_edit ? "btn-primary" : "btn-secondary"}`} onClick={() => setReviewing(m)}>
+                          {c.can_edit ? "Review" : `Photos (${m.photos})`}</button>
+                      )}
+                      {c.can_edit && !m.requested_at && (
                         <span className="btn-row">
                           <button type="button" className="btn btn-secondary btn-sm" disabled={done.isPending}
                             onClick={async () => {
@@ -1054,6 +1063,8 @@ function Milestones({ c, money, path, token, onSaved }: {
         </table>
       </div>
       {error && <div className="padded"><Notice>{getApiError(error)}</Notice></div>}
+      {reviewing && <MilestoneReview c={c} milestone={reviewing} money={money} path={path} token={token}
+        onClose={() => setReviewing(null)} onSaved={(x) => { setReviewing(null); onSaved(x); }} />}
       {editing && <MilestonePanel c={c} milestone={editing === "new" ? null : editing} path={path} token={token}
         onClose={() => setEditing(null)} onSaved={(x) => { setEditing(null); onSaved(x); }} />}
     </Card>
@@ -1148,6 +1159,70 @@ function Invoices({ c, money, path, token, onSaved }: {
       <InvoiceTable invoices={c.invoices} currency={c.currency} team opening={open.isPending} onOpen={(id) => open.mutate(id)} />
       {open.isError && <div className="padded"><Notice>{getApiError(open.error)}</Notice></div>}
     </Card>
+  );
+}
+
+/** What the vendor sent for a milestone; while they wait, approve it or reject it with a reason. */
+function MilestoneReview({ c, milestone: m, money, path, token, onClose, onSaved }: {
+  c: ContractDetail; milestone: ContractMilestone; money: (n: number) => string; path: string; token: string;
+  onClose: () => void; onSaved: (c: ContractDetail) => void;
+}) {
+  const headers = authHeaders(token);
+  const queryClient = useQueryClient();
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const photos = useQuery({
+    queryKey: ["milestone-photos", m.id, m.photos],
+    queryFn: async () => (await api.get<MilestonePhoto[]>(`${path}/milestones/${m.id}/photos`, { headers })).data,
+    staleTime: 0, gcTime: 0,  // the links expire
+  });
+  const decide = useMutation({
+    mutationFn: async (approve: boolean) => (approve
+      ? await api.put<ContractDetail>(`${path}/milestones/${m.id}/done`, { done: true }, { headers })
+      : await api.put<ContractDetail>(`${path}/milestones/${m.id}/reject`, { reason: reason.trim() }, { headers })).data,
+    onSuccess: (x) => { void queryClient.invalidateQueries({ queryKey: ["my-open-items"] }); onSaved(x); },
+  });
+  const deciding = !!m.requested_at && c.can_edit;
+  return (
+    <SidePanel open wide onOpenChange={(next) => { if (!next) onClose(); }} title={m.name}
+      description={`${c.vendor_name} · ${m.line_label} · ${money(m.amount)}`}>
+      <div className="stack">
+        {m.request_note && <div><span className="field-label">{m.requested_by ? `Note from ${m.requested_by}` : "Vendor’s note"}</span><p className="pre-line">{m.request_note}</p></div>}
+        {photos.isLoading && <div className="inline-loading"><Spinner />Loading photos…</div>}
+        {photos.isError && <Notice>{getApiError(photos.error)}</Notice>}
+        <div className="photo-grid">
+          {photos.data?.map((p) => (
+            <a key={p.id} href={p.url ?? undefined} target="_blank" rel="noreferrer" className="photo-tile">
+              {p.mime_type.startsWith("image/") && p.url ? <img src={p.url} alt={p.file_name} loading="lazy" /> : <span className="photo-file">PDF</span>}
+              <span className="cell-sub">{p.file_name} · {day(p.created_at)}</span>
+            </a>
+          ))}
+        </div>
+        {decide.isError && <Notice>{getApiError(decide.error)}</Notice>}
+        {deciding && (rejecting ? (
+          <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); decide.mutate(false); }}>
+            <label className="field">
+              <span className="field-label">What needs fixing</span>
+              <textarea className="input" rows={3} maxLength={2000} required autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
+              <span className="field-hint">{c.vendor_name} is emailed this and can send it again.</span>
+            </label>
+            <div className="btn-row">
+              <button type="submit" className="btn btn-danger" disabled={decide.isPending || !reason.trim()}>{decide.isPending ? <><Spinner />Sending…</> : "Reject"}</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setRejecting(false)}>Back</button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p className="field-hint">Once approved, {c.vendor_name} can invoice {money(m.amount)}.</p>
+            <div className="btn-row">
+              <button type="button" className="btn btn-primary" disabled={decide.isPending} onClick={() => decide.mutate(true)}>
+                {decide.isPending ? <><Spinner />Saving…</> : "Approve"}</button>
+              <button type="button" className="btn btn-danger-ghost" disabled={decide.isPending} onClick={() => setRejecting(true)}>Reject</button>
+            </div>
+          </>
+        ))}
+      </div>
+    </SidePanel>
   );
 }
 

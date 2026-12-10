@@ -5,6 +5,7 @@ import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import { useTrades, useVendors } from "../lib/queries";
 import { Badge, Card, Detail, EmptyState, Field, Icon, Notice, PageHeader, SelectField, Spinner, StatusChip } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
+import { ImportPanel, VENDOR_IMPORT } from "../components/ImportPanel";
 import { BID_STATUS } from "./bidStatus";
 import { confirmAction } from "../components/Confirm";
 
@@ -33,6 +34,7 @@ export function VendorsPage({ organization, token, canManage, onOpenPackage }: {
   // panel: the add or edit form. page: the vendor being viewed.
   const [panel, setPanel] = useState<{ id: string | null } | null>(null);
   const [page, setPage] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const [search, setSearch] = useState("");
   const [trade, setTrade] = useState("");
   const [state, setState] = useState("active");
@@ -67,9 +69,12 @@ export function VendorsPage({ organization, token, canManage, onOpenPackage }: {
     <>
       <PageHeader title="Vendors" description="The subcontractors, suppliers and consultants your company works with."
         actions={canManage && (
-          <button type="button" className="btn btn-primary" onClick={() => setPanel({ id: null })}>
-            <Icon name="plus" size={16} />Add vendor
-          </button>
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setImporting(true)}>Import</button>
+            <button type="button" className="btn btn-primary" onClick={() => setPanel({ id: null })}>
+              <Icon name="plus" size={16} />Add vendor
+            </button>
+          </>
         )} />
       <Card flush>
         <div className="padded vendor-filters">
@@ -88,7 +93,7 @@ export function VendorsPage({ organization, token, canManage, onOpenPackage }: {
         {query.isError && <div className="padded"><Notice>{getApiError(query.error)}</Notice></div>}
         {query.isSuccess && shown.length === 0 && (
           <EmptyState title={vendors.length ? "No vendors match" : "No vendors yet"}
-            description={vendors.length ? "Change the search or filters." : "Add the firms you invite to bid."} />
+            description={vendors.length ? "Change the search or filters." : "Add the firms you invite to bid, or import them from a spreadsheet."} />
         )}
         {shown.length > 0 && (
           <div className="table-wrap">
@@ -121,6 +126,7 @@ export function VendorsPage({ organization, token, canManage, onOpenPackage }: {
         )}
       </Card>
       {form}
+      {importing && <ImportPanel open kind={VENDOR_IMPORT} organizationId={organization.id} token={token} onClose={() => setImporting(false)} />}
     </>
   );
 }

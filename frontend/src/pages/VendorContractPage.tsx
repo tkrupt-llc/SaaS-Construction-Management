@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getApiError, type BillingLine, type ContractInvoice, type ContractType, type InvoiceTotals } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
-import { CenteredScreen, Detail, Notice, Spinner } from "../components/ui";
+import { CenteredScreen, Detail, Notice, Spinner, StatusChip } from "../components/ui";
 import { InvoiceForm, InvoiceTable } from "../components/Invoices";
 import { SidePanel } from "../components/SidePanel";
 
 type LinkFile = { id: string; file_name: string; file_size: number };
+type VendorMilestone = {
+  id: string; line_label: string; name: string; due_date: string | null; amount: number; done_at: string | null;
+  requested_at: string | null; rejection_reason: string | null;
+};
 type VendorContract = {
   organization_name: string; project_name: string; timezone: string;
   contract_number: string; contract_type: ContractType; title: string; scope: string | null; vendor_name: string;
@@ -14,7 +18,7 @@ type VendorContract = {
   warranty_months: number | null; delay_penalty_per_day: number | null;
   start_date: string | null; end_date: string | null; signed_at: string | null;
   lines: { line_id: string; label: string; amount: number }[];
-  milestones: { id: string; line_label: string; name: string; due_date: string | null; amount: number; done_at: string | null }[];
+  milestones: VendorMilestone[];
   files: LinkFile[]; package_files: LinkFile[];
   change_orders: { code: string; title: string; description: string | null; amount: number; decided_at: string | null }[];
   billing: BillingLine[]; invoices: ContractInvoice[]; invoice_totals: InvoiceTotals; can_invoice: boolean; status?: string;
@@ -38,6 +42,14 @@ export function VendorContractPage({ token }: { token: string }) {
   });
   const queryClient = useQueryClient();
   const [writing, setWriting] = useState(false);
+  const [asking, setAsking] = useState<VendorMilestone | null>(null);
+  const ask = useMutation({
+    mutationFn: async ({ id, form }: { id: string; form: FormData }) => {
+      form.append("token", token);
+      return (await api.post<VendorContract>(`/vendor-contracts/milestones/${id}/request`, form)).data;
+    },
+    onSuccess: (next) => { queryClient.setQueryData(["vendor-contract", token], next); setAsking(null); },
+  });
   const submit = useMutation({
     mutationFn: async (form: FormData) => {
       form.append("token", token);
@@ -102,23 +114,42 @@ export function VendorContractPage({ token }: { token: string }) {
         {c.milestones.length > 0 && (
           <>
             <h3>Milestones</h3>
-            <p className="field-hint">A milestone can be invoiced once {c.organization_name} marks it done.</p>
+            <p className="field-hint">When a milestone’s work is done, send photos and ask for sign-off. You can invoice it once {c.organization_name} approves it.</p>
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>Milestone</th><th>Due</th><th className="num">Amount</th><th>Status</th></tr></thead>
+                <thead><tr><th>Milestone</th><th>Due</th><th className="num">Amount</th><th>Status</th><th /></tr></thead>
                 <tbody>
                   {c.milestones.map((m) => (
                     <tr key={m.id}>
                       <td>{m.name}<span className="cell-sub">{m.line_label}</span></td>
                       <td>{day(m.due_date)}</td>
                       <td className="num">{money(m.amount)}</td>
-                      <td>{m.done_at ? `Done ${day(m.done_at)}` : "Not done"}</td>
+                      <td>
+                        <StatusChip tone={m.done_at ? "green" : m.requested_at ? "blue" : m.rejection_reason ? "amber" : "grey"}>
+                          {m.done_at ? "Signed off" : m.requested_at ? "Waiting for sign-off" : m.rejection_reason ? "Needs changes" : "Not done"}</StatusChip>
+                        {(m.done_at || m.requested_at) && <span className="cell-sub">{day(m.done_at ?? m.requested_at)}</span>}
+                        {m.rejection_reason && <span className="cell-sub pre-line">{m.rejection_reason}</span>}
+                      </td>
+                      <td className="num">
+                        {!m.done_at && !m.requested_at && c.status !== "completed" && (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { ask.reset(); setAsking(m); }}>
+                            {m.rejection_reason ? "Ask again" : "Ask for sign-off"}</button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </>
+        )}
+
+        {asking && (
+          <SidePanel open center onOpenChange={(next) => { if (!next) setAsking(null); }} title={asking.name}
+            description={`${c.organization_name} checks the work, then you can invoice ${money(asking.amount)}.`}>
+            <SignOffForm rejection={asking.rejection_reason} pending={ask.isPending} error={ask.isError ? getApiError(ask.error) : null}
+              onSubmit={(form) => ask.mutate({ id: asking.id, form })} onCancel={() => setAsking(null)} />
+          </SidePanel>
         )}
 
         {c.change_orders.length > 0 && (
@@ -160,10 +191,46 @@ export function VendorContractPage({ token }: { token: string }) {
         {c.status === "completed" ? <p className="field-hint">This contract is closed, so no more invoices can be sent.</p> : c.can_invoice ? (
           c.billing.some((l) => l.can_bill > 0)
             ? <div><button type="button" className="btn btn-primary" onClick={() => setWriting(true)}>New invoice</button></div>
-            : <p className="field-hint">Nothing can be invoiced right now. Milestones can be invoiced once {c.organization_name} marks them done.</p>
+            : <p className="field-hint">Nothing can be invoiced right now. Milestones can be invoiced once {c.organization_name} signs them off.</p>
         ) : <p className="field-hint">Your last invoice is still being reviewed. You can send the next one once it is decided.</p>}
         <p className="field-hint">Questions? Contact {c.organization_name}.</p>
       </div>
     </CenteredScreen>
+  );
+}
+
+function SignOffForm({ rejection, pending, error, onSubmit, onCancel }: {
+  rejection: string | null; pending: boolean; error: string | null; onSubmit: (form: FormData) => void; onCancel: () => void;
+}) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [note, setNote] = useState("");
+  const problem = files.length > 10 ? "Add up to 10 photos." : files.some((f) => f.size > 25 * 1024 * 1024) ? "Each photo must be 25 MB or smaller." : null;
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    form.append("note", note.trim());
+    onSubmit(form);
+  };
+  return (
+    <form className="stack" onSubmit={send}>
+      {rejection && <Notice tone="info">To fix: {rejection}</Notice>}
+      <label className="field">
+        <span className="field-label">Photos of the finished work</span>
+        <input className="input" type="file" accept="image/jpeg,image/png,application/pdf" multiple required
+          onChange={(e) => setFiles([...(e.target.files ?? [])])} />
+        <span className="field-hint">Up to 10 photos or PDFs, 25 MB each.</span>
+      </label>
+      <label className="field">
+        <span className="field-label">Note (optional)</span>
+        <textarea className="input" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {(problem ?? error) && <Notice>{problem ?? error}</Notice>}
+      <div className="btn-row">
+        <button type="submit" className="btn btn-primary" disabled={pending || files.length === 0 || !!problem}>
+          {pending ? <><Spinner />Sending…</> : "Ask for sign-off"}</button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
   );
 }

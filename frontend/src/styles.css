@@ -769,6 +769,8 @@ code, .mono { font-family: var(--font-mono); }
 .cf-axis { stroke: var(--border-strong); stroke-width: 1; }
 .cf-label { fill: var(--text-tertiary); font-size: 12px; }
 rect.cf-paid, i.cf-paid { fill: var(--primary); background: var(--primary); }
+rect.cf-short, i.cf-short { fill: var(--danger); background: var(--danger); }
+.table-tall { max-height: 420px; overflow-y: auto; }
 rect.cf-expected, i.cf-expected { fill: var(--primary-border); background: var(--primary-border); }
 .cf-key { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; color: var(--text-tertiary); font-size: 13px; }
 .cf-key span { display: inline-flex; align-items: center; gap: 6px; }
@@ -808,3 +810,49 @@ rect.cf-expected, i.cf-expected { fill: var(--primary-border); background: var(-
   .report { max-width: none; padding: 0; border: none; border-radius: 0; }
   .report .cash-flow svg { max-height: 180px; }
 }
+
+/* Home: filter chips over My open items. */
+.filter-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-secondary); font-size: 13px; font-weight: 500; cursor: pointer; }
+.filter-chip span { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.filter-chip:hover { background: var(--surface-hover); }
+.filter-chip.active { border-color: var(--primary-border); background: var(--primary-soft); color: var(--primary); }
+.filter-chip.active span { color: var(--primary); }
+.filter-chip:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* Opportunities: feasibility checks and scenario input groups */
+.check-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.check-list li { display: flex; align-items: baseline; gap: 8px; }
+fieldset.stack { margin: 0; padding: 0; border: 0; min-width: 0; }
+.scenario-head .scenario-name { color: var(--text); font-size: 14px; font-weight: 600; }
+
+/* Milestone sign-off photos */
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.photo-tile { display: block; min-width: 0; overflow-wrap: anywhere; text-decoration: none; color: inherit; }
+.photo-tile img, .photo-file { display: grid; place-items: center; width: 100%; height: 120px; object-fit: cover; border: 1px solid var(--border, #d9dde3); border-radius: 8px; }
+
+/* Opportunities board */
+.board-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.board-bar .input { width: auto; min-width: 200px; }
+.board-views { display: flex; gap: 6px; margin-left: auto; }
+.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-bottom: 12px; }
+.board-col { flex: 0 0 240px; display: grid; gap: 8px; align-content: start; min-height: 320px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+.board-col.over { border-color: var(--primary); background: var(--primary-soft); }
+.board-head { display: grid; gap: 2px; }
+.board-card { display: grid; gap: 2px; justify-items: start; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-xs); overflow-wrap: anywhere; }
+.board-card[draggable="true"] { cursor: grab; }
+.board-card.dragging { opacity: .5; }
+.board-card .row-link { text-align: left; }
+.board-step { color: var(--text); }
+
+/* First-login setup */
+.centered-container.setup { max-width: 600px; }
+.setup-progress { display: flex; gap: 6px; margin-bottom: 24px; }
+.setup-progress span { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
+.setup-progress .on { background: var(--primary); }
+.setup-body { margin-top: 24px; }
+.setup-types { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.choice.selected { border-color: var(--primary); background: var(--primary-soft); }
+.setup-types .choice-title { white-space: normal; }
+.setup-codes { display: grid; gap: 8px; max-height: 280px; margin: 0; padding: 14px 16px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); list-style: none; }
+.setup-codes li { display: flex; align-items: center; gap: 10px; }

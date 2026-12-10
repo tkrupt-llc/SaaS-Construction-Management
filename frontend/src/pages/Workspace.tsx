@@ -11,7 +11,7 @@ import { CommandBar, type CommandItem } from "../components/CommandBar";
 import { NotificationsBell } from "../components/NotificationsBell";
 import { ErrorScreen, LoadingScreen, OrganizationPicker } from "./StatusScreens";
 import { MfaRequiredScreen } from "./MfaSetup";
-import { OverviewPage } from "./OverviewPage";
+import { OverviewPage, SetupSeen } from "./OverviewPage";
 import { OrganizationPage } from "./OrganizationPage";
 import { RolesPage } from "./RolesPage";
 import { AccountPage } from "./AccountPage";
@@ -25,11 +25,13 @@ import { VendorsPage } from "./VendorsPage";
 import { BidsPage } from "./BidsPage";
 import { TemplatesPage } from "./TemplatesPage";
 import { PaymentsPage } from "./PaymentsPage";
+import { OpportunitiesPage } from "./OpportunitiesPage";
 import { SecurityPage } from "./SecurityPage";
 import { TeamPage } from "./TeamPage";
+import { SetupWizard } from "./SetupWizard";
 import { navigate, useSegment } from "../lib/route";
 
-export type Section = "overview" | "approvals" | "projects" | "bids" | "vendors" | "payments" | "templates" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
+export type Section = "overview" | "approvals" | "opportunities" | "projects" | "bids" | "vendors" | "payments" | "templates" | "organization" | "team" | "roles" | "project_setup" | "cost_codes" | "trades" | "approval_rules" | "security" | "account";
 
 /** A request to open a record on arrival, e.g. a member picked in the command bar. */
 export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kind: "role"; id: string }
@@ -39,6 +41,7 @@ export type Intent = { kind: "invite" } | { kind: "member"; id: string } | { kin
 const PAGES: Record<Section, { label: string; icon: IconName }> = {
   overview: { label: "Home", icon: "home" },
   approvals: { label: "Approvals", icon: "inbox" },
+  opportunities: { label: "Opportunities", icon: "search" },
   projects: { label: "Projects", icon: "folder" },
   bids: { label: "Bids", icon: "file" },
   vendors: { label: "Vendors", icon: "users" },
@@ -60,9 +63,10 @@ const PAGES: Record<Section, { label: string; icon: IconName }> = {
 // (Team: to those who can see the members), and the group disappears when none does. "account" is not listed: it opens
 // from your name at the bottom of the sidebar.
 type NavGroup = "Workspace" | "Settings";
-const NAV: { id: Section; group: NavGroup; permission?: string }[] = [
+const NAV: { id: Section; group: NavGroup; permission?: string | string[] }[] = [
   { id: "overview", group: "Workspace" },
   { id: "approvals", group: "Workspace" },
+  { id: "opportunities", group: "Workspace", permission: ["opportunities.manage", "opportunities.view_all"] },
   { id: "projects", group: "Workspace" },
   { id: "bids", group: "Workspace" },
   { id: "vendors", group: "Workspace" },
@@ -120,7 +124,12 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
   if (!organization) return null;
 
   const can = (permission: string) => organization.membership.permissions.includes(permission);
-  const visible = NAV.filter((item) => !item.permission || can(item.permission)).map((item) => item.id);
+  if (!organization.setup_done_at && can("organization.manage")) {
+    return <SetupWizard key={organization.id} organization={organization} token={token} can={can} />;
+  }
+  const visible = NAV.filter((item) => !item.permission || [item.permission].flat().some(can)).map((item) => item.id)
+    // Contractors don't look for land and deals.
+    .filter((id) => id !== "opportunities" || organization.company_type !== "contractor");
   // If access changes (e.g. your role was edited), fall back to the overview.
   const current: Section = section === "account" || visible.includes(section) ? section : "overview";
   // Records with an address open by it; other intents (invite, new project) are passed on.
@@ -175,7 +184,10 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             onOpenRequest={(id) => go("approvals", { kind: "request", id })} />
         </header>
         <main className="page" key={organization.id}>
-          {current === "overview" && <OverviewPage organization={organization} token={token} canInvite={can("members.invite")}
+          {can("organization.manage") && (current === "cost_codes" || current === "approval_rules") && (
+            <SetupSeen step={current === "cost_codes" ? "cost_codes" : "approvals"} organizationId={organization.id} token={token} />
+          )}
+          {current === "overview" && <OverviewPage organization={organization} token={token} canSetUp={can("organization.manage")}
             canPay={can("payments.manage")} available={visible} onNavigate={go}
             onOpenRequest={(id) => go("approvals", { kind: "request", id })} />}
           {current === "organization" && <OrganizationPage organization={organization} token={token} canEdit={can("organization.manage")} />}
@@ -188,6 +200,7 @@ export function Workspace({ session, onLogout }: { session: Session; onLogout: (
             intent={intent} onIntentHandled={() => setIntent(null)} />}
           {current === "projects" && <ProjectsPage organization={organization} token={token} can={can}
             intent={intent} onIntentHandled={() => setIntent(null)} />}
+          {current === "opportunities" && <OpportunitiesPage organization={organization} token={token} canManage={can("opportunities.manage")} />}
           {current === "project_setup" && <ProjectSetupPage organization={organization} token={token} />}
           {current === "bids" && <BidsPage organization={organization} token={token}
             onOpen={(projectId, packageId) => go("projects", { kind: "bid_package", projectId, packageId })} />}

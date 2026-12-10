@@ -1,12 +1,12 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
-import axios from "axios";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  api, authHeaders, getApiError, type CostCodeRow, type CostTypeRow, type ImportResult, type Organization,
+  api, authHeaders, getApiError, type CostCodeRow, type CostTypeRow, type Organization,
 } from "../lib/api";
 import { useCostCodes, useCostTypes } from "../lib/queries";
 import { Badge, Card, EmptyState, Field, Icon, Notice, PageHeader, SelectField, Spinner } from "../components/ui";
 import { SidePanel } from "../components/SidePanel";
+import { COST_CODE_IMPORT, ImportPanel } from "../components/ImportPanel";
 
 type TreeRow = { id: string; code: string | null; name: string; parent_id: string | null; level: number };
 
@@ -178,7 +178,7 @@ export function CostCodesPage({ organization, token }: { organization: Organizat
         onAddChild={(parentId) => setPanel({ kind: "code", id: null, parentId })} />
       <TypePanel key={panel?.kind === "type" ? panel.id ?? "new" : "closed-type"} open={panel?.kind === "type"} type={type}
         organizationId={organization.id} token={token} onClose={() => setPanel(null)} />
-      <ImportPanel key={panel?.kind === "import" ? "import" : "closed-import"} open={panel?.kind === "import"}
+      <ImportPanel key={panel?.kind === "import" ? "import" : "closed-import"} kind={COST_CODE_IMPORT} open={panel?.kind === "import"}
         organizationId={organization.id} token={token} onClose={() => setPanel(null)} />
     </>
   );
@@ -318,93 +318,6 @@ function TypePanel({ open, type, organizationId, token, onClose }: {
           {(save.error ?? remove.error) && <Notice>{getApiError(save.error ?? remove.error)}</Notice>}
         </fieldset>
       </form>
-    </SidePanel>
-  );
-}
-
-const ACTION_LABEL = { add: "Add", update: "Update", error: "Error" } as const;
-
-function ImportPanel({ open, organizationId, token, onClose }: {
-  open: boolean; organizationId: string; token: string; onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<ImportResult | null>(null);
-  const send = async (path: string, chosen: File) => {
-    const form = new FormData();
-    form.append("file", chosen);
-    return (await api.post<ImportResult>(path, form, {
-      headers: { ...authHeaders(token), "Content-Type": "multipart/form-data" },
-    })).data;
-  };
-  const check = useMutation({
-    mutationFn: (chosen: File) => send("/cost-codes/import/preview", chosen),
-    onSuccess: setPreview,
-  });
-  const apply = useMutation({
-    mutationFn: () => send("/cost-codes/import", file!),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["cost-codes", organizationId] }); queryClient.invalidateQueries({ queryKey: ["project-cost-codes", organizationId] }); onClose(); },
-    onError: (error) => {   // rows changed since the preview: show the new results
-      if (axios.isAxiosError(error) && error.response?.status === 422 && typeof error.response.data?.detail === "object") {
-        setPreview(error.response.data.detail as ImportResult);
-      }
-    },
-  });
-  const choose = (event: ChangeEvent<HTMLInputElement>) => {
-    const chosen = event.target.files?.[0] ?? null;
-    setFile(chosen);
-    setPreview(null);
-    if (chosen) check.mutate(chosen);
-  };
-  const changes = preview ? preview.added + preview.updated : 0;
-
-  return (
-    <SidePanel wide open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Import cost codes"
-      description="Columns: Code, Name, Parent code (blank for a top-level code) and Active (yes or no). Codes are matched by code: a match is updated, a new code is added. Nothing is deleted."
-      footer={(
-        <>
-          <span className="grid-spacer" />
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={apply.isPending}>Cancel</button>
-          <button type="button" className="btn btn-primary" disabled={!preview || preview.errors > 0 || changes === 0 || apply.isPending}
-            onClick={() => apply.mutate()}>
-            {apply.isPending ? <><Spinner />Importing…</> : `Import ${changes} code${changes === 1 ? "" : "s"}`}
-          </button>
-        </>
-      )}>
-      <div className="stack">
-        <label className="field">
-          <span className="field-label">Spreadsheet (.xlsx or .csv, up to 2,000 rows)</span>
-          <input type="file" accept=".xlsx,.csv" onChange={choose} />
-        </label>
-        {check.isPending && <div className="inline-loading"><Spinner />Checking the file…</div>}
-        {check.isError && <Notice>{getApiError(check.error)}</Notice>}
-        {apply.isError && !(axios.isAxiosError(apply.error) && typeof apply.error.response?.data?.detail === "object")
-          && <Notice>{getApiError(apply.error)}</Notice>}
-        {preview && (
-          <>
-            <Notice tone={preview.errors ? "error" : "info"}>
-              {preview.errors
-                ? `${preview.errors} row${preview.errors === 1 ? " has an error" : "s have errors"}. Fix the file and choose it again: nothing is imported while any row has an error.`
-                : `${preview.added} to add, ${preview.updated} to update.`}
-            </Notice>
-            <div className="table-wrap">
-              <table className="table">
-                <thead><tr><th>Row</th><th>Code</th><th>Name</th><th>Action</th></tr></thead>
-                <tbody>
-                  {preview.rows.map((r) => (
-                    <tr key={r.row_number}>
-                      <td>{r.row_number}</td>
-                      <td className="code-num">{r.code}</td>
-                      <td>{r.name}</td>
-                      <td>{r.action === "error" ? <span className="text-danger">{r.error}</span> : ACTION_LABEL[r.action]}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
     </SidePanel>
   );
 }

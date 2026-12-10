@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  api, authHeaders, getApiError, type Organization, type ProjectDetail, type ProjectStatus, type ProjectTeamMember,
+  api, authHeaders, getApiError, type CompanyType, type Organization, type ProjectDetail, type ProjectStatus, type ProjectTeamMember,
 } from "../lib/api";
 import { useMembers, useProject, useProjectRoles, useProjectTax, useSettings, useTaxCodes } from "../lib/queries";
 import { Avatar, Badge, Card, Detail, EmptyState, Field, Icon, Notice, SelectField, Spinner, StatusChip } from "../components/ui";
@@ -19,13 +19,14 @@ import { formatRate } from "./TaxCodesPage";
 import { PROJECT_STATUS, PROJECT_STATUSES, ProjectFieldInputs, fieldsOf, fieldsPayload, type ProjectFieldDraft } from "./ProjectsPage";
 import { navigate, useSegment } from "../lib/route";
 import { ProjectCloseoutTab } from "./ProjectCloseoutTab";
+import { ProjectFundingTab } from "./ProjectFundingTab";
 import { ProjectDashboard } from "../components/Dashboard";
 import { ProjectReport } from "./ProjectReport";
 
-type Tab = "overview" | "phases" | "budget" | "bids" | "contracts" | "documents" | "schedule" | "team" | "closeout" | "settings";
+type Tab = "overview" | "phases" | "budget" | "funding" | "bids" | "contracts" | "documents" | "schedule" | "team" | "closeout" | "settings";
 
 /** One project: its details, work phases, budget, bids, team and settings. */
-const TABS: Tab[] = ["overview", "phases", "budget", "bids", "contracts", "documents", "schedule", "team", "closeout", "settings"];
+const TABS: Tab[] = ["overview", "phases", "budget", "funding", "bids", "contracts", "documents", "schedule", "team", "closeout", "settings"];
 
 export function ProjectPage({ organization, token, projectId, can, onBack }: {
   organization: Organization; token: string; projectId: string; can: (permission: string) => boolean; onBack: () => void;
@@ -55,10 +56,13 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
     return <ProjectReport organization={organization} token={token} projectId={project.id} onBack={() => setTab(null)} />;
   }
 
+  // Mirrors fn_funding_can_see: people who run or oversee the project.
+  const seesFunding = project.can_edit || can("projects.view_all") || can("payments.manage");
   const tabs: { id: Tab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "phases", label: "Phases" },
     { id: "budget", label: "Budget" },
+    ...(seesFunding ? [{ id: "funding" as const, label: "Funding" }] : []),
     { id: "bids", label: "Bids" },
     { id: "contracts", label: "Contracts" },
     { id: "documents", label: "Documents" },
@@ -97,7 +101,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
         ))}
       </div>
       {tab === "overview" && <ProjectDashboard organization={organization} token={token} projectId={project.id} />}
-      {tab === "overview" && <OverviewTab key={project.id} project={project} token={token} onSaved={refresh} />}
+      {tab === "overview" && <OverviewTab key={project.id} companyType={organization.company_type} project={project} token={token} onSaved={refresh} />}
       {tab === "phases" && (
         <div className="stack-lg">
           <PhasesTab project={project} token={token} onSaved={refresh} />
@@ -105,6 +109,7 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
         </div>
       )}
       {tab === "budget" && <ProjectBudgetTab project={project} organization={organization} token={token} />}
+      {tab === "funding" && seesFunding && <ProjectFundingTab project={project} organization={organization} token={token} />}
       {tab === "bids" && <ProjectBidsTab project={project} organization={organization} token={token}
         onOpenContract={(id) => navigate(`/projects/${projectId}/contracts/${id}`)} />}
       {tab === "contracts" && <ProjectContractsTab project={project} organization={organization} token={token} />}
@@ -121,11 +126,11 @@ export function ProjectPage({ organization, token, projectId, can, onBack }: {
   );
 }
 
-function OverviewTab({ project, token, onSaved }: { project: ProjectDetail; token: string; onSaved: (p: ProjectDetail) => void }) {
+function OverviewTab({ project, token, companyType, onSaved }: { companyType: CompanyType; project: ProjectDetail; token: string; onSaved: (p: ProjectDetail) => void }) {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   if (editing) {
-    return <OverviewForm project={project} token={token} onCancel={() => setEditing(false)}
+    return <OverviewForm companyType={companyType} project={project} token={token} onCancel={() => setEditing(false)}
       onSaved={(updated) => { setEditing(false); setSaved(true); onSaved(updated); }} />;
   }
   const status = PROJECT_STATUS[project.status];
@@ -158,7 +163,8 @@ function formatDay(day: string): string {
   return formatDate(`${day}T00:00:00`);
 }
 
-function OverviewForm({ project, token, onCancel, onSaved }: {
+function OverviewForm({ project, token, companyType, onCancel, onSaved }: {
+  companyType: CompanyType;
   project: ProjectDetail; token: string; onCancel: () => void; onSaved: (p: ProjectDetail) => void;
 }) {
   const [name, setName] = useState(project.name);
@@ -195,7 +201,7 @@ function OverviewForm({ project, token, onCancel, onSaved }: {
           </div>
           <Field label="Project type" value={project.type_name ?? "—"} disabled
             hint="The type sets the phases a project starts with; it can't be changed afterwards." />
-          <ProjectFieldInputs draft={fields} onChange={setFields} />
+          <ProjectFieldInputs draft={fields} onChange={setFields} companyType={companyType} saved={fieldsOf(project)} />
         </fieldset>
       </Card>
     </form>

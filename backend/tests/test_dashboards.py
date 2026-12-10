@@ -108,3 +108,36 @@ def test_other_organizations_see_nothing(service, org, pm, lines):
     assert api.get(f"/projects/{org.project_id}/dashboard", headers=headers(other.client)).status_code == 404
     got = api.get("/portfolio", headers=headers(other.client)).json()
     assert all(r["project_id"] != org.project_id for r in got["projects"])
+
+
+def open_items(org, client):
+    got = api.get("/my-open-items", headers=headers(client))
+    assert got.status_code == 200, got.text
+    return got.json()
+
+
+def test_my_open_items(service, org, pm, lines, sent):
+    from datetime import date, datetime, timedelta, timezone
+    pid, vendors, _ = sent
+    kinds = lambda d: sorted(i["kind"] for i in d["items"])  # noqa: E731
+    assert open_items(org, pm.client)["projects"][org.project_id]   # names for every visible project
+    assert kinds(open_items(org, pm.client)) == []                  # the deadline is 10 days out
+
+    # A bid closing in two days, a vendor document expiring, and the PM's own late task.
+    soon = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    service.table("bid_packages").update({"deadline": soon}).eq("id", pid).execute()
+    service.table("vendor_documents").insert({
+        "organization_id": org.org_id, "vendor_id": vendors[0]["id"], "document_type": "insurance_certificate",
+        "file_name": "coi.pdf", "file_path": f"{org.org_id}/x/coi.pdf", "file_size": 10,
+        "expiration_date": (date.today() + timedelta(days=5)).isoformat(), "status": "valid",
+        "uploaded_by": org.user_id}).execute()
+    service.table("tasks").insert({
+        "organization_id": org.org_id, "project_id": org.project_id, "name": "Pour slab", "status": "in_progress",
+        "responsible_user_id": pm.user_id, "created_by": pm.user_id, "start_date": "2026-01-01",
+        "end_date": "2026-01-10"}).execute()
+
+    mine = open_items(org, pm.client)
+    assert kinds(mine) == ["bid", "task"]                           # vendor documents: vendors.manage only
+    bid = next(i for i in mine["items"] if i["kind"] == "bid")
+    assert bid["project_id"] == org.project_id and bid["sub"] == "0 of 2 bids in"
+    assert kinds(open_items(org, org.client)) == ["bid", "document"]  # the admin is on the team; the task is not theirs

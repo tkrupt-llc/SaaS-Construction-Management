@@ -27,6 +27,13 @@ def portfolio(ctx: Context = Depends(require_member)):
     return _rpc("fn_portfolio", {"p_organization_id": ctx.organization_id, "p_actor": ctx.user_id})
 
 
+@router.get("/my-open-items")
+def my_open_items(ctx: Context = Depends(require_member)):
+    """Home: bids closing, vendor documents expiring and late tasks waiting on this member, and the
+    names of the projects they can see."""
+    return _rpc("fn_my_open_items", {"p_organization_id": ctx.organization_id, "p_actor": ctx.user_id})
+
+
 @router.put("/organizations/budget-alert")
 def save_budget_alert(body: AlertIn, ctx: Context = Depends(require_permission("organization.manage"))):
     percent = _rpc("fn_save_budget_alert", {"p_organization_id": ctx.organization_id, "p_percent": str(body.percent),

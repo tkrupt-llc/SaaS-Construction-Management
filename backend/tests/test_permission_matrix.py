@@ -114,6 +114,8 @@ def test_member_route_admits_a_member_without_permissions(method, path, members)
 # Inputs are chosen so an actor holding the permission stops at a later, harmless
 # check (unknown id, invalid value) or makes a change only to the test tenant.
 FUNCTION_CALLS = {
+    "fn_create_opportunity": lambda c: {"p_organization_id": c["org"], "p_actor": c["actor"],
+                                        "p_details": {"name": "x", "opportunity_type": "raw_land"}},
     "fn_create_invitation": lambda c: {"p_organization_id": c["org"], "p_email": "x@example.com",
                                        "p_role": "no_such_role", "p_token_hash": uuid.uuid4().hex,
                                        "p_invited_by": c["actor"]},
@@ -173,6 +175,10 @@ FUNCTION_CALLS = {
     # Out of range, so a holder stops at the value check.
     "fn_save_budget_alert": lambda c: {"p_organization_id": c["org"], "p_percent": 101, "p_actor": c["actor"]},
     "fn_save_vendor": lambda c: {"p_organization_id": c["org"], "p_vendor_id": None, "p_data": {}, "p_actor": c["actor"]},
+    "fn_import_vendors": lambda c: {"p_organization_id": c["org"], "p_vendors": [], "p_actor": c["actor"]},
+    "fn_mark_setup_seen": lambda c: {"p_organization_id": c["org"], "p_step": "x", "p_actor": c["actor"]},
+    # An unknown type, so a holder stops at the value check.
+    "fn_set_company_type": lambda c: {"p_organization_id": c["org"], "p_company_type": "x", "p_actor": c["actor"]},
     "fn_save_trade": lambda c: {"p_organization_id": c["org"], "p_trade_id": None, "p_name": "", "p_is_active": True,
                                 "p_actor": c["actor"]},
     "fn_delete_trade": lambda c: {"p_organization_id": c["org"], "p_trade_id": str(uuid.uuid4()), "p_actor": c["actor"]},

@@ -15,13 +15,14 @@ export function usePortfolio(organization: Organization, token: string) {
 
 const monthLabel = (m: string) => MONTHS[Number(m.slice(5, 7)) - 1].slice(0, 3);
 
-/** Cash out by month: paid bars for past months, lighter expected bars from this month on. */
+/** Cash out by month: paid bars for past months, lighter expected bars from this month on. This month
+ *  stacks what is already paid (solid) under what is still expected (light). */
 export function CashFlowChart({ months, currency }: { months: CashFlowMonth[]; currency: string }) {
-  const value = (m: CashFlowMonth) => (m.paid ?? 0) + (m.expected ?? 0);
+  const value = (m: CashFlowMonth) => (m.paid ?? 0) + (m.paid_so_far ?? 0) + (m.expected ?? 0);
   const max = Math.max(...months.map(value), 1);
   const w = 720, h = 200, top = 24, base = 160, step = w / months.length, bar = step * 0.56;
   const money = (n: number) => formatMoney(n, currency);
-  if (months.every((m) => value(m) === 0 && !m.paid_so_far)) {
+  if (months.every((m) => value(m) === 0)) {
     return <p className="field-hint">No payments yet, and nothing due with a date.</p>;
   }
   return (
@@ -29,18 +30,20 @@ export function CashFlowChart({ months, currency }: { months: CashFlowMonth[]; c
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Cash out by month: paid, then expected">
         <line x1="0" x2={w} y1={base} y2={base} className="cf-axis" />
         {months.map((m, i) => {
-          const v = value(m);
-          const height = Math.round((v / max) * (base - top));
+          const paid = (m.paid ?? 0) + (m.paid_so_far ?? 0);
+          const due = m.expected ?? 0;
+          const scale = (n: number) => (n > 0 ? Math.max(Math.round((n / max) * (base - top)), 2) : 0);
+          const paidH = scale(paid), dueH = scale(due);
           const x = i * step + (step - bar) / 2;
-          const expected = m.expected !== null;
-          const tip = expected
-            ? `${monthLabel(m.month)} ${m.month.slice(0, 4)}: ${money(v)} expected${m.paid_so_far ? `, ${money(m.paid_so_far)} paid so far` : ""}`
-            : `${monthLabel(m.month)} ${m.month.slice(0, 4)}: ${money(v)} paid`;
+          const label = `${monthLabel(m.month)} ${m.month.slice(0, 4)}`;
+          const tip = m.expected !== null
+            ? `${label}: ${money(due)} expected${paid ? `, ${money(paid)} paid so far` : ""}`
+            : `${label}: ${money(paid)} paid`;
           return (
             <g key={m.month}>
               <title>{tip}</title>
-              <rect x={x} y={base - height} width={bar} height={Math.max(height, v > 0 ? 2 : 0)} rx="3"
-                className={expected ? "cf-expected" : "cf-paid"} />
+              {paidH > 0 && <rect x={x} y={base - paidH} width={bar} height={paidH} rx="3" className="cf-paid" />}
+              {dueH > 0 && <rect x={x} y={base - paidH - dueH} width={bar} height={dueH} rx="3" className="cf-expected" />}
               <text x={x + bar / 2} y={base + 18} textAnchor="middle" className="cf-label">{monthLabel(m.month)}</text>
             </g>
           );
@@ -101,6 +104,30 @@ export function ProjectDashboard({ organization, token, projectId }: { organizat
       <Card title="Cash flow" description="Paid in the last six months, and what is expected over the next six.">
         <CashFlowChart months={d.cash_flow} currency={organization.currency} />
       </Card>
+    </div>
+  );
+}
+
+/** Home: the portfolio's money in a few figures, across every project the member can see. */
+export function PortfolioTotals({ organization, token }: { organization: Organization; token: string }) {
+  const p = usePortfolio(organization, token).data;
+  if (!p?.projects.length) return null;
+  const money = (n: number) => formatMoney(n, organization.currency);
+  const sum = (key: "budget" | "committed" | "forecast" | "paid" | "payables" | "overdue_amount" | "in_review" | "retention_held") =>
+    p.projects.reduce((s, r) => s + Number(r[key] ?? 0), 0);
+  const variance = sum("budget") - sum("forecast");
+  const overdue = sum("overdue_amount");
+  return (
+    <div className="money-tiles">
+      <Tile label="Budget" value={money(sum("budget"))} sub={`${p.projects.length} project${p.projects.length === 1 ? "" : "s"}`} />
+      <Tile label="Committed" value={money(sum("committed"))}
+        sub={sum("budget") > 0 ? `${Math.round((sum("committed") / sum("budget")) * 100)}% of budget` : null} />
+      <Tile label="Forecast at completion" value={money(sum("forecast"))} tone={variance < 0 ? "red" : undefined}
+        sub={variance < 0 ? `${money(-variance)} over budget` : `${money(variance)} under budget`} />
+      <Tile label="Paid" value={money(sum("paid"))} sub={`${money(sum("retention_held"))} retention held`} />
+      <Tile label="To pay" value={money(sum("payables"))} tone={overdue > 0 ? "red" : undefined}
+        sub={overdue > 0 ? `${money(overdue)} overdue` : "Approved, not yet paid"} />
+      <Tile label="In review" value={money(sum("in_review"))} sub="Invoices waiting for approval" />
     </div>
   );
 }

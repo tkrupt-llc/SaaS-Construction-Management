@@ -1,15 +1,19 @@
 import { useMutation } from "@tanstack/react-query";
 import { api, authHeaders, getApiError, type ApprovalSubject as Subject } from "../lib/api";
 import { formatDate, formatMoney } from "../lib/format";
-import { Detail, Notice } from "../components/ui";
+import { Detail, Notice, StatusChip } from "../components/ui";
+import { navigate } from "../lib/route";
 
 type Line = NonNullable<Subject["budget_change"]>["to"];
 const SOURCE = { client_instruction: "Client instruction", variation: "Variation", site_change: "Site change" };
 const day = (value: string | null) => (value ? formatDate(`${value}T12:00:00`) : "—");
 
 /** What the request is about, so the approver can decide without opening the project. */
-export function ApprovalSubject({ subject, currency, token, runId }: { subject: Subject; currency: string; token?: string; runId?: string }) {
+export function ApprovalSubject({ subject, currency, token, runId, canOpenOpportunity }: {
+  subject: Subject; currency: string; token?: string; runId?: string; canOpenOpportunity?: boolean;
+}) {
   if (subject.invoice) return <InvoiceSubject subject={subject} invoice={subject.invoice} currency={currency} token={token} runId={runId} />;
+  if (subject.opportunity) return <OpportunitySubject opportunity={subject.opportunity} canOpen={!!canOpenOpportunity} />;
   const money = (amount: number) => formatMoney(amount, currency);
   const { budget_change: change, budget, schedule, award, change_order: co } = subject;
   const line = (l: Line, sign: string) => (
@@ -192,6 +196,49 @@ function InvoiceSubject({ subject, invoice: i, currency, token, runId }: {
           </tbody>
         </table>
       </div>}
+    </div>
+  );
+}
+
+function OpportunitySubject({ opportunity: o, canOpen }: { opportunity: NonNullable<Subject["opportunity"]>; canOpen: boolean }) {
+  const money = (n: number | null | undefined) => (n == null ? "—" : formatMoney(n, o.currency));
+  const pct = (n: number | null | undefined) => (n == null ? "—" : `${Number(n).toFixed(1)}%`);
+  return (
+    <div className="stack">
+      <h3 className="panel-section-title">Details</h3>
+      <dl className="details">
+        <Detail label="Opportunity" value={canOpen
+          ? <button type="button" className="link-btn" onClick={() => navigate(`/opportunities/${o.id}`)}>{o.name}</button> : o.name} />
+        <Detail label="Type" value={[o.type_label, o.location].filter(Boolean).join(" · ")} />
+        {o.estimated_units != null && <Detail label="Units" value={o.estimated_units} />}
+        {o.base && <>
+          <Detail label="Total cost" value={money(o.base.total_development_cost)} />
+          <Detail label="Revenue" value={money(o.base.gross_development_value)} />
+          <Detail label="Net profit" value={`${money(o.base.net_profit)} (${pct(o.base.margin_pct)} margin)`} />
+          <Detail label="IRR" value={pct(o.base.irr_pct)} />
+          <Detail label="Peak cash needed" value={money(o.base.peak_cash_requirement)} />
+        </>}
+      </dl>
+      {o.scenarios.length > 1 && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Scenario</th><th className="num">Net profit</th><th className="num">Margin</th><th className="num">IRR</th></tr></thead>
+            <tbody>
+              {o.scenarios.map((s) => (
+                <tr key={s.name}><td>{s.name}</td><td className="num">{money(s.net_profit)}</td>
+                  <td className="num">{pct(s.margin_pct)}</td><td className="num">{pct(s.irr_pct)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {o.checks.length > 0 && (
+        <ul className="check-list">
+          {o.checks.map((c) => (
+            <li key={c.key}><StatusChip tone={c.level === "problem" ? "red" : "amber"}>{c.level === "problem" ? "Problem" : "Warning"}</StatusChip> {c.message}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

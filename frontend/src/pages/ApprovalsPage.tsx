@@ -171,7 +171,8 @@ function RequestPanel({ id, organization, token, onClose }: {
             )}
           </div>
 
-          <ApprovalSubject subject={request.subject} currency={organization.currency} token={token} runId={request.id} />
+          <ApprovalSubject subject={request.subject} currency={organization.currency} token={token} runId={request.id}
+            canOpenOpportunity={organization.membership.permissions.some((p) => p === "opportunities.manage" || p === "opportunities.view_all")} />
 
           <ol className="approval-steps">
             {request.steps.map((step) => (

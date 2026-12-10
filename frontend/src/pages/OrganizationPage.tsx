@@ -4,6 +4,7 @@ import { api, authHeaders, getApiError, type ContractSigner, type Organization }
 import { MONTHS, currencyOptions, formatDate, normalizeSlugInput, timezoneOptions } from "../lib/format";
 import { useHolidays } from "../lib/queries";
 import { Card, Field, Notice, PageHeader, SelectField, Spinner } from "../components/ui";
+import { COMPANY_TYPES } from "./SetupWizard";
 import { SettingsForm } from "../components/SettingsForm";
 import { SECURITY_MODULES } from "./SecurityPage";
 import { APPROVAL_MODULES } from "./ApprovalRulesPage";
@@ -33,7 +34,7 @@ export function OrganizationPage({ organization, token, canEdit }: { organizatio
 
 type ProfileForm = {
   name: string; legal_name: string; slug: string; timezone: string; fiscal_year_start_month: string; locale: string;
-  currency: string;
+  currency: string; company_type: string;
 };
 
 function toForm(organization: Organization): ProfileForm {
@@ -45,6 +46,7 @@ function toForm(organization: Organization): ProfileForm {
     fiscal_year_start_month: String(organization.fiscal_year_start_month),
     locale: organization.locale,
     currency: organization.currency,
+    company_type: organization.company_type,
   };
 }
 
@@ -71,6 +73,8 @@ function ProfileCard({ organization, token, canEdit }: { organization: Organizat
     },
     onSuccess: (data) => {
       queryClient.setQueriesData({ queryKey: ["organization"] }, data);
+      // The type can change the starter cost codes and project types.
+      for (const key of ["cost-codes", "project-types"]) queryClient.invalidateQueries({ queryKey: [key, organization.id] });
       setSaved(true);
     },
   });
@@ -116,6 +120,10 @@ function ProfileCard({ organization, token, canEdit }: { organization: Organizat
           <SelectField label="Fiscal year starts" value={form.fiscal_year_start_month}
             onChange={(e) => update("fiscal_year_start_month", e.target.value)}>
             {MONTHS.map((month, index) => <option key={month} value={String(index + 1)}>{month}</option>)}
+          </SelectField>
+          <SelectField label="What your company does" value={form.company_type} onChange={(e) => update("company_type", e.target.value)}
+            hint="General contractors don’t see Opportunities.">
+            {COMPANY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </SelectField>
           <SelectField label="Currency" value={form.currency} onChange={(e) => update("currency", e.target.value)}
             hint="All amounts use this currency. It can’t change once contracts, budgets or payments exist.">

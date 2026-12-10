@@ -84,6 +84,7 @@ class InvoiceIn(BaseModel):
 
 
 INVOICES = "invoice-files"
+PHOTOS = "milestone-photos"
 
 
 def _invoice_pdf(organization_id: str, file: UploadFile) -> dict:
@@ -109,6 +110,10 @@ def _invoice_body(data: str) -> dict:
 
 class DoneIn(BaseModel):
     done: bool
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class SignIn(BaseModel):
@@ -205,6 +210,31 @@ def milestone_done(project_id: UUID, contract_id: UUID, milestone_id: UUID, body
     return _detail(ctx, project_id, contract_id)
 
 
+@router.put("/{contract_id}/milestones/{milestone_id}/reject")
+def reject_milestone(project_id: UUID, contract_id: UUID, milestone_id: UUID, body: RejectIn,
+                     ctx: Context = Depends(require_member)):
+    """Send a vendor's sign-off request back with what needs fixing."""
+    _rpc("fn_reject_contract_milestone", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                                 p_milestone_id=str(milestone_id), p_reason=body.reason))
+    return _detail(ctx, project_id, contract_id)
+
+
+@router.get("/{contract_id}/milestones/{milestone_id}/photos")
+def milestone_photos(project_id: UUID, contract_id: UUID, milestone_id: UUID, ctx: Context = Depends(require_member)):
+    """The photos a vendor sent, with short-lived links that open in the browser."""
+    found = _rpc("fn_contract_milestone_photos", _params(ctx, project_id, p_contract_id=str(contract_id),
+                                                         p_milestone_id=str(milestone_id)))
+    if not found:
+        return []
+    try:
+        urls = {u["path"]: u["signedURL"] for u in _bucket(PHOTOS).create_signed_urls([f["file_path"] for f in found], 600)}
+    except Exception as exc:
+        log.exception("Milestone photo links failed")
+        raise HTTPException(502, "The photos could not be opened. Try again.") from exc
+    return [{"id": f["id"], "file_name": f["file_name"], "mime_type": f["mime_type"], "created_at": f["created_at"],
+             "url": urls.get(f["file_path"])} for f in found]
+
+
 @router.post("/{contract_id}/invoices", status_code=201)
 def enter_invoice(project_id: UUID, contract_id: UUID, data: str = Form(max_length=100_000), file: UploadFile = File(...),
                   ctx: Context = Depends(require_member)):
@@ -253,6 +283,34 @@ def submit_vendor_invoice(token: str = Form(min_length=20, max_length=200), data
         _rpc("fn_submit_vendor_invoice", {"p_token_hash": _hash(token), "p_data": body, "p_file": stored})
     except Exception:
         _remove([stored["path"]], INVOICES)
+        raise
+    return open_vendor_contract(LinkIn(token=token))
+
+
+@vendor_router.post("/milestones/{milestone_id}/request", status_code=201)
+def request_sign_off(milestone_id: UUID, token: str = Form(min_length=20, max_length=200),
+                     note: str = Form(default="", max_length=2000), files: list[UploadFile] = File(...)):
+    """The vendor says a milestone's work is done, with photos."""
+    ask = {"p_token_hash": _hash(token), "p_milestone_id": str(milestone_id)}
+    milestone = _rpc("fn_milestone_for_request", ask)  # may they, before storing
+    if len(files) > 10:
+        raise HTTPException(422, "Add 1 to 10 photos")
+    stored: list[dict] = []
+    try:
+        for file in files:
+            name, ext, mime, data = _checked(file)
+            if ext == "xlsx":
+                raise HTTPException(422, "Upload photos (PNG or JPEG) or a PDF")
+            path = f"{milestone['organization_id']}/{milestone_id}/{uuid.uuid4()}.{ext}"
+            try:
+                _bucket(PHOTOS).upload(path, data, {"content-type": mime})
+            except Exception as exc:
+                log.exception("Milestone photo upload failed")
+                raise HTTPException(502, "The photos could not be stored. Try again.") from exc
+            stored.append({"name": name, "path": path, "mime": mime})
+        _rpc("fn_request_milestone_sign_off", {**ask, "p_note": note, "p_files": stored})
+    except Exception:
+        _remove([f["path"] for f in stored], PHOTOS)
         raise
     return open_vendor_contract(LinkIn(token=token))
 

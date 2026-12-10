@@ -162,7 +162,7 @@ function MemberPanel({ member, onClose, organizationId, token, roles, myPermissi
   );
 }
 
-function InvitePanel({ open, onClose, organizationId, token, roles, myPermissions }: {
+export function InvitePanel({ open, onClose, organizationId, token, roles, myPermissions }: {
   open: boolean; onClose: () => void; organizationId: string; token: string; roles: Role[]; myPermissions: string[];
 }) {
   const queryClient = useQueryClient();
@@ -212,7 +212,7 @@ function InvitePanel({ open, onClose, organizationId, token, roles, myPermission
             {mutation.isError && <Notice>{getApiError(mutation.error)}</Notice>}
             <p className="footnote">
               <Icon name="info" size={14} />
-              Email delivery isn’t connected yet. After creating the invitation, copy its link and send it to your teammate.
+              We email the invitation. You can also copy its link and send it yourself.
             </p>
           </form>}
     </SidePanel>

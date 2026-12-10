@@ -32,6 +32,11 @@ export type Membership = {
   permissions: string[];
 };
 
+export type CompanyType = "developer" | "contractor" | "both";
+
+/** Which steps of Home's Get started list are done. */
+export type SetupProgress = Record<"hidden" | "profile" | "cost_codes" | "approvals" | "vendors" | "team" | "project", boolean>;
+
 export type Organization = {
   id: string;
   name: string;
@@ -41,6 +46,9 @@ export type Organization = {
   fiscal_year_start_month: number;
   locale: string;
   currency: string;
+  company_type: CompanyType;
+  /** Null until the first-login setup is finished or skipped. */
+  setup_done_at: string | null;
   membership: Membership;
 };
 
@@ -236,6 +244,13 @@ export type BudgetLineMove = { id: string; label: string; before?: number; after
 /** What a request is about; before and after only while it is open. */
 export type ApprovalSubject = {
   project_name?: string;
+  opportunity?: {
+    id: string; name: string; type_label: string; location: string | null; estimated_units: number | null; currency: string;
+    base: { total_development_cost: number; gross_development_value: number; net_profit: number; margin_pct: number | null;
+      irr_pct: number | null; npv: number | null; peak_cash_requirement: number; viability: string } | null;
+    scenarios: { name: string; kind: string; net_profit: number | null; margin_pct: number | null; irr_pct: number | null }[];
+    checks: { key: string; level: "problem" | "warning"; message: string }[];
+  };
   budget_change?: {
     reason: string; source: "client_instruction" | "variation" | "site_change";
     funding: "line" | "contingency" | "additional"; amount: number; schedule_days: number;
@@ -604,8 +619,9 @@ export type CostTypeRow = {
   in_use: boolean;
 };
 
-export type ImportRow = { row_number: number; code: string | null; name: string | null; action: "add" | "update" | "error"; error: string | null };
-export type ImportResult = { rows: ImportRow[]; added: number; updated: number; errors: number };
+export type ImportRow = { row_number: number; code?: string | null; name: string | null; contact?: string | null;
+  action: "add" | "update" | "skip" | "error"; error: string | null; note?: string | null };
+export type ImportResult = { rows: ImportRow[]; added: number; updated?: number; skipped?: number; errors: number };
 
 /** A company code as one project sees it: hidden when it or an ancestor is hidden there. */
 export type ProjectCostCodeRow = CostCodeRow & { hidden: boolean; hidden_directly: boolean };
@@ -697,7 +713,11 @@ export type InvoiceTotals = { billed: number; retention_held: number; releasable
 export type ContractMilestone = {
   id: string; line_id: string; line_label: string; name: string; due_date: string | null; amount: number;
   done_at: string | null; done_by?: string | null;
+  /** Set while the vendor waits for sign-off. */
+  requested_at: string | null; requested_by: string | null; request_note: string | null;
+  rejected_at: string | null; rejection_reason: string | null; photos: number;
 };
+export type MilestonePhoto = { id: string; file_name: string; mime_type: string; created_at: string; url: string | null };
 
 export type SignatureStatus = "sent" | "delivered" | "signed" | "completed" | "declined" | "voided";
 export type ContractSignature = {
@@ -725,6 +745,12 @@ export type CashFlowMonth = { month: string; paid: number | null; expected: numb
 export type ProjectDashboard = ProjectMoney & { alert_percent: number; over_alert: boolean; cash_flow: CashFlowMonth[] };
 export type PortfolioRow = ProjectMoney & { project_id: string; project_name: string; status: ProjectStatus; over_alert: boolean };
 export type Portfolio = { alert_percent: number; currency: string | null; projects: PortfolioRow[]; cash_flow: CashFlowMonth[] };
+
+/** Home: bids closing, vendor documents expiring and late tasks waiting on this member. */
+export type OpenItem = { kind: "bid" | "document" | "task" | "milestone" | "follow_up"; id: string; title: string; sub: string; due: string;
+  project_id: string | null; project_name: string | null; vendor_id?: string;
+  contract_id?: string; amount?: number; currency?: string };
+export type MyOpenItems = { projects: Record<string, string>; items: OpenItem[]; today: string };
 
 /** Task 10.2: the project report for a period. Changes, invoices and payments fall in the period; the rest is as of today. */
 export type ProjectReport = {

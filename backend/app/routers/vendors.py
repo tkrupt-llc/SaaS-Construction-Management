@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from postgrest.exceptions import APIError
 
+from .. import vendor_files
 from ..context import Context
 from ..db import get_service_client
 from ..errors import db_error
@@ -41,6 +42,41 @@ def list_vendors(ctx: Context = Depends(require_member)):
 @router.post("", status_code=201)
 def create_vendor(body: VendorIn, ctx: Context = Depends(require_permission(MANAGE))):
     return _save(ctx, None, body)
+
+
+@router.get("/import/template")
+def import_template(ctx: Context = Depends(require_permission(MANAGE))):
+    return Response(vendor_files.build_template(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="vendors-template.xlsx"'})
+
+
+async def _read_import(ctx: Context, file: UploadFile) -> dict:
+    data = await file.read(vendor_files.MAX_BYTES + 1)
+    trades = {t["name"].strip().lower(): t["id"] for t in
+              _rpc("fn_trade_rows", {"p_organization_id": ctx.organization_id}) if t["is_active"]}
+    try:
+        return vendor_files.read_vendors(file.filename or "", data, [v["company_name"] for v in _rows(ctx)], trades)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/import/preview")
+async def preview_import(file: UploadFile = File(...), ctx: Context = Depends(require_permission(MANAGE))):
+    """What importing the file would do, row by row. Changes nothing."""
+    result = await _read_import(ctx, file)
+    return {k: v for k, v in result.items() if k != "vendors"}
+
+
+@router.post("/import")
+async def import_vendors(file: UploadFile = File(...), ctx: Context = Depends(require_permission(MANAGE))):
+    """Add the file's vendors: all of them, or none when any row has an error (422, with the rows)."""
+    result = await _read_import(ctx, file)
+    vendors = result.pop("vendors")
+    if result["errors"]:
+        raise HTTPException(422, result)
+    _rpc("fn_import_vendors", {"p_organization_id": ctx.organization_id, "p_vendors": vendors, "p_actor": ctx.user_id})
+    return result
 
 
 @router.patch("/{vendor_id}")

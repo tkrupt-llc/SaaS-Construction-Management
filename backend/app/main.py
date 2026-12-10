@@ -16,8 +16,9 @@ from .permissions import require_member
 from .routers import approvals, bids, budgets, contracts, documents, cost_codes, delegations, health, holidays, invitations, notifications, organizations, project_cost_codes, project_setup, projects, roles, security, tasks, tax, trades, vendor_documents, vendors
 from .routers import email_settings
 from .routers import email_webhooks
-from .routers import closeout, dashboards, payments, reports
+from .routers import closeout, dashboards, funding, opportunities, payments, reports
 from .routers import settings as settings_routes
+from .schemas.organizations import CompanyType
 
 
 @asynccontextmanager
@@ -35,6 +36,7 @@ app.include_router(health.router)
 app.include_router(holidays.router)
 app.include_router(project_setup.router)
 app.include_router(projects.router)
+app.include_router(opportunities.router)
 app.include_router(cost_codes.router)
 app.include_router(project_cost_codes.router)
 app.include_router(tax.router)
@@ -50,6 +52,7 @@ app.include_router(contracts.templates_router)
 app.include_router(contracts.signers_router)
 app.include_router(payments.router)
 app.include_router(closeout.router)
+app.include_router(funding.router)
 app.include_router(dashboards.router)
 app.include_router(reports.router)
 app.include_router(tasks.router)
@@ -75,6 +78,7 @@ class SignupBody(BaseModel):
     organization_name: str = Field(min_length=1, max_length=255)
     slug: str = Field(min_length=2, max_length=63)
     timezone: str = "UTC"
+    company_type: CompanyType = "both"
 
     @field_validator("slug")
     @classmethod
@@ -143,6 +147,12 @@ def signup(body: SignupBody):
         if "unknown timezone" in message:
             raise HTTPException(422, "Unknown timezone: use an IANA name such as America/New_York") from exc
         raise HTTPException(422, "Could not create organization") from exc
+    if body.company_type != "both":
+        # The account exists by now: a failure here leaves Both, which Settings can change.
+        try:
+            organizations.set_company_type(org["id"], body.company_type, user.id)
+        except HTTPException:
+            pass
     return {
         "organization_id": org["id"],
         "user_id": user.id,

@@ -1,7 +1,11 @@
 import re
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+CompanyType = Literal["developer", "contractor", "both"]
 
 
 class ActiveOrganization(BaseModel):
@@ -25,6 +29,7 @@ class OrganizationCreate(BaseModel):
     fiscal_year_start_month: int = Field(default=1, ge=1, le=12)
     locale: str = Field(default="en-US", min_length=2, max_length=35)
     currency: str | None = None
+    company_type: CompanyType = "both"
 
     @field_validator("currency")
     @classmethod
@@ -48,6 +53,10 @@ class OrganizationUpdate(BaseModel):
     fiscal_year_start_month: int | None = Field(default=None, ge=1, le=12)
     locale: str | None = Field(default=None, min_length=2, max_length=35)
     currency: str | None = None
+    company_type: CompanyType | None = None
+    # Finishing (or skipping) the first-login setup, and hiding the Get started list.
+    setup_done: Literal[True] | None = None
+    setup_hidden: Literal[True] | None = None
 
     @field_validator("currency")
     @classmethod
@@ -85,4 +94,6 @@ class OrganizationProfile(BaseModel):
     fiscal_year_start_month: int = 1
     locale: str = "en-US"
     currency: str = "USD"
+    company_type: CompanyType = "both"
+    setup_done_at: str | None = None
     membership: Membership | None = None
