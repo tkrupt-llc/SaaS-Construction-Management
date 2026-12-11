@@ -1,0 +1,66 @@
+# Private test site on Render: the web app (static) and the API, both on free plans.
+# Values marked "sync: false" are pasted into Render when the Blueprint is created.
+services:
+  - type: web
+    name: tkrupt-construction-api
+    runtime: python
+    plan: free
+    region: singapore  # next to the database
+    branch: main
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.7
+      - key: FRONTEND_URL
+        value: https://tkrupt-construction.onrender.com
+      # No emails from the test site, and contracts are signed with the test buttons.
+      - key: EMAIL_WORKER
+        value: "off"
+      - key: EMAIL_PROVIDER
+        value: console
+      - key: ESIGN_PROVIDER
+        value: console
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+
+  - type: web
+    name: tkrupt-construction
+    runtime: static
+    branch: main
+    rootDir: frontend
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        value: /api
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+    routes:
+      # The API first (dropping /api, as the local dev server does), then the app's own pages.
+      - type: rewrite
+        source: /api/*
+        destination: https://tkrupt-construction-api.onrender.com/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
